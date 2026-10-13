@@ -6,7 +6,8 @@
 --
 -- MESSAGE PROTOCOL
 -- Transport: ENet (default port 6789, chosen when the server starts), one JSON object per packet (dkjson):
--- {"type": "<name>", ...fields}.
+-- {"type": "<name>", ...fields}. A player can also sit at the table through an in-process peer
+-- (Server.attach_local, used by the computer player, see ai/links/local.lua): the same messages, no socket.
 -- A card is its name "<rank>_<suit>", e.g. "10_heart", "A_spade" (ranks 2-10 J Q K A; suits heart,
 -- diamond, club, spade). A meld is a list of card names; "combinations" is a list of melds.
 -- Fields shown in [brackets] are optional. Invalid or out-of-turn requests are silently ignored.
@@ -100,9 +101,11 @@ local config = require "config"
 
 -- If console output shows up late when stdout is redirected, call io.stdout:setvbuf("line") here.
 
--- ENet host (nil while the server is not running); the two seats (ENet peers, nil while empty); the
+-- ENet host (nil while the server is not running or runs for local players only); is_local: the server was
+-- started with start_local (no ENet at all); the two seats (ENet peers or local peers, nil while empty); the
 -- running Game; rematch_state[peer] = true once that player answered "yes" after the match ended.
 local host
+local is_local = false
 local player1
 local player2
 local game
@@ -261,14 +264,15 @@ local function handle_event(event)
     end
 end
 
--- Starts listening on `port` (default 6789) on all interfaces and forgets any previous match. Returns true,
--- or false and a message when the port can't be used (e.g. another server already holds it).
-function Server.start(port)
+-- Starts listening on `port` (default 6789) on all interfaces, or only on `address` (e.g. "127.0.0.1" for a
+-- game against the computer on this very computer), and forgets any previous match. Returns true, or false
+-- and a message when the port can't be used (e.g. another server already holds it).
+function Server.start(port, address)
     port = port or 6789
 
     Server.stop()
 
-    local ok, new_host = pcall(enet.host_create, "*:" .. port)
+    local ok, new_host = pcall(enet.host_create, (address or "*") .. ":" .. port)
     if not ok or new_host == nil then
         print("ERROR: can't start the server on port " .. port .. " (is another server already running?)")
         return false, "Can't use port " .. port .. ": it is probably taken"
@@ -279,34 +283,73 @@ function Server.start(port)
     return true
 end
 
+-- Starts a server with no port at all: only players added with attach_local can sit at it (the computer
+-- player, tests, self-play). Forgets any previous match. Always succeeds.
+function Server.start_local()
+    Server.stop()
+
+    is_local = true
+    print("Server started (local players only)")
+    return true
+end
+
+-- Seats a local player (an object with send(self, text), disconnect(self) and disconnect_now(self); see
+-- ai/links/local.lua) exactly as a network connection would be: the first free seat, and the match starts
+-- as soon as both seats are taken (the deal is sent inside this call). A third player is turned away with
+-- disconnect(). Does nothing and returns false when the server is not running.
+function Server.attach_local(peer)
+    if not Server.is_running() then return false end
+
+    local ok, err = pcall(handle_event, {type = "connect", peer = peer})
+    if not ok then print("ERROR while seating a local player:", err) end
+
+    return ok
+end
+
+-- A message (JSON text) from a local player; it goes through the same checks as a network packet.
+function Server.receive_local(peer, text)
+    local ok, err = pcall(handle_message, peer, text)
+    if not ok then print("ERROR while handling a local message:", err) end
+end
+
+-- A local player leaves the table, like a lost connection.
+function Server.detach_local(peer)
+    local ok, err = pcall(handle_event, {type = "disconnect", peer = peer})
+    if not ok then print("ERROR while removing a local player:", err) end
+end
+
 -- Disconnects both players at once and closes the port; safe to call when nothing is running.
 function Server.stop()
-    if host == nil then return end
+    if host == nil and not is_local then return end
 
     for _, peer in ipairs({player1 or false, player2 or false}) do
         if peer then pcall(peer.disconnect_now, peer) end
     end
-    pcall(host.flush, host)
-    if host.destroy then pcall(host.destroy, host) end
+
+    if host ~= nil then
+        pcall(host.flush, host)
+        if host.destroy then pcall(host.destroy, host) end
+    end
 
     host = nil
+    is_local = false
     player1 = nil
     player2 = nil
     game = nil
     rematch_state = nil
 end
 
--- True between start() and stop().
+-- True between start() (or start_local()) and stop().
 function Server.is_running()
-    return host ~= nil
+    return host ~= nil or is_local
 end
 
 -- Per-frame work (dt in seconds): drains all pending ENet events (non-blocking) and runs the game's turn
 -- timer. Each event runs under pcall so one bad message cannot take the whole server down.
 function Server.update(dt)
-    if host == nil then return end
+    if host == nil and not is_local then return end
 
-    local event = host:service(0)
+    local event = host and host:service(0)
 
     while event do
         local ok, err = pcall(handle_event, event)

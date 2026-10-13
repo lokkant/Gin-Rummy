@@ -1,16 +1,18 @@
 -- Entry point of the LOVE game: global UI scale, the SceneManager (scene registry + screen wipe) and the
 -- love.* callbacks that forward everything to the current scene. Runs for both the client and the server:
--- `love . --server [--port N] [--config NAME]` only starts the game server (server.lua) without any scene,
--- with the settings of the file NAME (a file of the "server_configs" folder in the save directory, or a path;
--- see server_config.lua); otherwise the client scenes are registered (scenes/*.lua) and the start menu
--- opens. `love . --connect host:port` skips the menus and joins that server at once (a shortcut for
--- development). A scene is a table with
--- load/update/draw and optional input callbacks. A server started by the "Host a game" button runs inside
--- the client and is updated here every frame, whatever scene is active. Returns SceneManager (also a
+-- `love . --server [--port N] [--config NAME] [--bot [NAME]]` only starts the game server (server.lua)
+-- without any scene (--bot seats a computer player at it: NAME is easy, medium (the default), strong or
+-- random, see ai/session.lua), with the settings of the
+-- file NAME (a file of the "server_configs" folder in the save directory, or a path; see server_config.lua);
+-- otherwise the client scenes are registered (scenes/*.lua) and the start menu opens. `love . --connect
+-- host:port` skips the menus and joins that server at once (a shortcut for development). A scene is a table
+-- with load/update/draw and optional input callbacks. A server started by the "Host a game" button runs
+-- inside the client and is updated here every frame, whatever scene is active. Returns SceneManager (also a
 -- global) so scenes can `require "main"` it.
 
 local love = require "love"
 local server = require "server"
+local ai_session = require "ai/session"
 
 
 -- `scale` (set in update_scale) equals BASE_SCALE in a window of the reference size and follows the window.
@@ -69,13 +71,17 @@ function SceneManager.add(name, scene)
 end
 
 -- Makes `name` the current scene. If should_load, also calls its load(...) with the arguments in the
--- list `args` (`unpack` is the LuaJIT global).
+-- list `args` (`unpack` is the LuaJIT global); otherwise the scene keeps its state and gets a resume() call
+-- (if it has one) to tell it that it is on screen again.
 local function apply_switch(name, args, should_load)
     SceneManager.current_scene = name
 
+    local new = SceneManager.scenes[name]
+
     if should_load then
-        local new = SceneManager.scenes[name]
         new.load(unpack(args))
+    elseif new and new.resume then
+        new.resume()
     end
 end
 
@@ -207,6 +213,16 @@ function love.load(arg)
 
         if not server.start(tonumber(get_option(arg, "--port"))) then
             love.event.quit(1)
+            return
+        end
+
+        if has_flag(arg, "--bot") then
+            -- the name after --bot, unless it is the next option
+            local name = get_option(arg, "--bot")
+            if name == nil or string.sub(name, 1, 2) == "--" then name = "medium" end
+
+            local started, problem = ai_session.start(name)
+            if not started then print("ERROR: can't seat the computer player: " .. problem) end
         end
         return
     end
@@ -240,6 +256,8 @@ function love.update(dt)
     if server.is_running() then
         server.update(dt)
     end
+
+    ai_session.update(dt)
 
     local scene = SceneManager.scenes[SceneManager.current_scene]
 
@@ -343,6 +361,7 @@ end
 -- disconnect immediately.
 function love.quit()
     require("network").close()
+    ai_session.stop()
     server.stop()
 end
 

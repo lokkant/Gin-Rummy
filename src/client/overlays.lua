@@ -244,7 +244,7 @@ end
 local function draw_connection(state, message)
     local w, h = love.graphics.getWidth(), love.graphics.getHeight()
     local is_waiting_as_host = state.hosting and network.get_status() == "connected" and
-                               not state.has_started_first_game
+                               not state.has_started_first_game and #state.host_addresses > 0
 
     love.graphics.setColor(0, 0, 0, 0.75)
     love.graphics.rectangle("fill", 0, 0, w, h)

@@ -416,9 +416,22 @@ local LAYOFF_ONLY = {opponent_layoff = true, layoff_sync = true}
 function messages.receive(state)
     network.poll()
 
+    -- After the layoff_phase message everything stays in the inbox: the layoff scene watches it for the end
+    -- of the round (round_result, game_over), and the messages that follow must be taken in their order when
+    -- the game scene runs again (see Scene.resume in scenes/game_client.lua). Without this, a result that
+    -- arrives while the screen is still changing would be queued here and the layoff scene would never
+    -- see it.
+    if state.waiting_for_layoff then return end
+
     local message = network.pop(LAYOFF_ONLY)
     while message do
         table.insert(state.pending_messages, message)
+
+        if message.type == "layoff_phase" then
+            state.waiting_for_layoff = true
+            break
+        end
+
         message = network.pop(LAYOFF_ONLY)
     end
 end

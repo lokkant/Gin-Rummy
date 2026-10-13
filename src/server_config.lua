@@ -93,7 +93,12 @@ server_config.SCHEMA = {
     number("crack_alpha", "Opacity of the cracks (0..1)", 0, 1),
     number("sound_volume", "Sound volume (0..1)", 0, 1),
     number("failure_volume", "Invalid move sound volume (0..1)", 0, 1),
-    number("opponent_card_volume", "Opponent's card sounds (0..1)", 0, 1)
+    number("opponent_card_volume", "Opponent's card sounds (0..1)", 0, 1),
+
+    {title = "The computer player"},
+    number("ai_level", "Strength (1 simple, 2 medium, 3 strong)", 1, 3, true),
+    number("ai_think_min", "Shortest thinking time before a move (s)", 0, 60),
+    number("ai_think_max", "Longest thinking time before a move (s)", 0, 60)
 }
 
 -- The settings as they were when this module was loaded (config.lua with the player's user_config.lua), so

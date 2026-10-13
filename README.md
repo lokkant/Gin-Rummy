@@ -8,10 +8,21 @@ Use src/build.bat to build the project.
 
 ## Run
 
-Run the program without arguments for the game. Two more options exist:
+Run the program without arguments for the game. More options exist:
 
 - `--server [--port N]` starts only the game server (port 6789 by default), without a window.
 - `--connect host:port` skips the menus and joins that server at once.
+- `--bot [easy|medium|strong|random]` (with `--server`) seats a computer player at the server's second seat
+  (medium by default), so one player can connect and play against it. The computer player lives in
+  `src/ai/` (see `CLAUDE.md`).
+
+## Play against the computer
+
+**PLAY VS COMPUTER** in the start menu starts a game against the computer at once (the server listens on this
+computer only); the button next to it chooses its strength: **easy** (a beginner that makes mistakes),
+**medium** (keeps its deadwood low, knocks as soon as it may, slips now and then) and **strong** (works out the expected
+deadwood of every discard from the cards it has not seen, reads which cards you take from the pile and picks
+the moment to knock). The computer "thinks" for `ai_think_min`..`ai_think_max` seconds before a move.
 
 ## Connect
 

@@ -129,7 +129,14 @@ local config = {
     timer_shrink_enabled = true,
     timer_shrink_every = 3,
     timer_shrink_factor = 0.8,
-    timer_shrink_min_factor = 0.4
+    timer_shrink_min_factor = 0.4,
+
+    -- The computer player: its strength (1 = simple, 2 = medium, 3 = strong; chosen on the start menu) and
+    -- how long it "thinks" before a move, a random time between ai_think_min and
+    -- ai_think_max seconds (cut short so that it never gets near the turn timer's limits).
+    ai_level = 2,
+    ai_think_min = 1.0,
+    ai_think_max = 3.5
 }
 
 -- Replaces defaults with the values of the optional user file; a broken file is ignored.
