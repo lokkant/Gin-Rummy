@@ -183,6 +183,13 @@ function server_config.parse(text)
     return server_config.sanitize(result)
 end
 
+-- Changes one setting of the player's own (the settings screen): it is set now and it is also what reset()
+-- puts back later, so hosting a game with a server file does not undo it.
+function server_config.set_own_value(key, value)
+    base[key] = value
+    config[key] = value
+end
+
 -- Puts the host's own settings back (the ones from before any server file was applied).
 function server_config.reset()
     for key, value in pairs(base) do

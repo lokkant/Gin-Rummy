@@ -16,13 +16,21 @@ local Driver = {}
 -- Share of the turn timer's "eye starts to turn red" limit that one thinking pause may use at most, so that a
 -- draw and a discard together stay well inside the limit and the computer never gets near a timeout.
 local MAX_THINK_SHARE = 0.35
--- Pauses (seconds) before the first layoff, between two layoffs and before the answer to the rematch
--- question. The first one is long: both players change to the layoff screen with a wipe that takes a second,
--- and the cards should not start moving before it is on screen.
-local FIRST_LAYOFF_PAUSE_MIN = 2.5
-local FIRST_LAYOFF_PAUSE_MAX = 3.5
-local LAYOFF_PAUSE_MIN = 0.7
-local LAYOFF_PAUSE_MAX = 1.4
+-- Pauses (seconds) before the first layoff step, between two layoffs, before the end of the layoff and
+-- before the answer to the rematch question. The first one is long: both players change to the layoff screen
+-- with a wipe that takes a second, and the player who knocked needs time to look at the opened cards before
+-- anything moves (or before the screen is left when nothing is laid off). The last card laid is followed by
+-- a pause as well, so that the result of the layoff can be seen before the round is scored. When there is
+-- nothing to lay off at all the screen stays even longer (NO_LAYOFF_PAUSE_*, after the first pause): the
+-- player is looking at the opened cards and the bot has nothing to show for it.
+local FIRST_LAYOFF_PAUSE_MIN = 4.0
+local FIRST_LAYOFF_PAUSE_MAX = 5.0
+local NO_LAYOFF_PAUSE_MIN = 3.0
+local NO_LAYOFF_PAUSE_MAX = 4.0
+local LAYOFF_PAUSE_MIN = 1.2
+local LAYOFF_PAUSE_MAX = 2.0
+local FINISH_LAYOFF_PAUSE_MIN = 2.0
+local FINISH_LAYOFF_PAUSE_MAX = 3.0
 local REMATCH_PAUSE_MIN = 1.0
 local REMATCH_PAUSE_MAX = 2.0
 -- Most steps one update may take in instant mode (a guard against a loop that never settles).
@@ -42,7 +50,8 @@ function Driver.new(link, agent, options)
     self.finished = false
 
     -- Time since the start (seconds, summed from update's dt) and the decision that waits for its moment:
-    -- {kind = "draw" | "turn_end" | "first_layoff" | "layoff" | "rematch", at = time}.
+    -- {kind = "draw" | "turn_end" | "first_layoff" | "layoff" | "finish_layoff" | "no_layoff" | "rematch",
+    -- at = time}.
     local time = 0
     local pending
 
@@ -60,6 +69,8 @@ function Driver.new(link, agent, options)
 
         if kind == "first_layoff" then return between(FIRST_LAYOFF_PAUSE_MIN, FIRST_LAYOFF_PAUSE_MAX) end
         if kind == "layoff" then return between(LAYOFF_PAUSE_MIN, LAYOFF_PAUSE_MAX) end
+        if kind == "finish_layoff" then return between(FINISH_LAYOFF_PAUSE_MIN, FINISH_LAYOFF_PAUSE_MAX) end
+        if kind == "no_layoff" then return between(NO_LAYOFF_PAUSE_MIN, NO_LAYOFF_PAUSE_MAX) end
         if kind == "rematch" then return between(REMATCH_PAUSE_MIN, REMATCH_PAUSE_MAX) end
 
         local pause_min = options.think_min or config.ai_think_min
@@ -74,8 +85,8 @@ function Driver.new(link, agent, options)
         return pause
     end
 
-    -- Plans a decision of this kind ("draw", "turn_end", "first_layoff", "layoff", "rematch") after its pause
-    -- (replacing any plan that was waiting).
+    -- Plans a decision of this kind ("draw", "turn_end", "first_layoff", "layoff", "finish_layoff",
+    -- "no_layoff", "rematch") after its pause (replacing any plan that was waiting).
     local function schedule(kind)
         pending = {kind = kind, at = time + get_pause(kind)}
     end
@@ -171,9 +182,12 @@ function Driver.new(link, agent, options)
         perform(make_legal_turn_end(view, answer) or fallback_discard(view))
     end
 
-    -- A layoff step of the defender: asks the agent for a card to lay off or the end; sends it and plans
-    -- the next step. A layoff the rules do not allow counts as "finish".
-    local function decide_layoff()
+    -- A layoff step of the defender: asks the agent for a card to lay off or the end; sends the card and
+    -- plans the next step. A layoff the rules do not allow counts as "finish". `after_layoff` is true when a
+    -- card was laid off before this step: the end is then announced only after one more pause (see
+    -- FINISH_LAYOFF_PAUSE_MIN); when nothing at all can be laid off the end waits for the longer
+    -- NO_LAYOFF_PAUSE_MIN.. after the first pause.
+    local function decide_layoff(after_layoff)
         local view = self.tracker.view
         local layoff = view.layoff
         if view.turn.phase ~= "layoff" or layoff == nil or layoff.role ~= "defender" then return end
@@ -191,9 +205,20 @@ function Driver.new(link, agent, options)
         if is_legal then
             perform({kind = "layoff", card = answer.card, meld_index = answer.meld_index})
             schedule("layoff")
+        elseif after_layoff then
+            schedule("finish_layoff")
         else
-            perform({kind = "finish_layoff"})
+            schedule("no_layoff")
         end
+    end
+
+    -- The end of the layoff, after the pause that follows the last card laid off.
+    local function decide_finish_layoff()
+        local view = self.tracker.view
+        local layoff = view.layoff
+        if view.turn.phase ~= "layoff" or layoff == nil or layoff.role ~= "defender" then return end
+
+        perform({kind = "finish_layoff"})
     end
 
     -- The answer to "play again?": the agent's wish (yes by default).
@@ -213,8 +238,15 @@ function Driver.new(link, agent, options)
         if not answer then self.link:close() end
     end
 
-    local deciders = {draw = decide_draw, turn_end = decide_turn_end, layoff = decide_layoff,
-                      first_layoff = decide_layoff, rematch = decide_rematch}
+    local deciders = {
+        draw = decide_draw,
+        turn_end = decide_turn_end,
+        first_layoff = function() decide_layoff(false) end,
+        layoff = function() decide_layoff(true) end,
+        finish_layoff = decide_finish_layoff,
+        no_layoff = decide_finish_layoff,
+        rematch = decide_rematch
+    }
 
     -- Reacts to an event that was just applied: plans the next decision.
     local function after_event(event)

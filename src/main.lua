@@ -229,6 +229,13 @@ function love.load(arg)
 
     require("ui").install_text_snapping()
 
+    local crt = require "client/crt"
+    crt.install()
+
+    -- the player's saved settings first; the command line flag wins over them
+    require("client/settings").load()
+    if has_flag(arg, "--no-crt") then crt.enabled = false end
+
     local game_client = require "scenes/game_client"
     local connect_menu = require "scenes/connect_menu"
     local layoff_scene = require "scenes/layoff_scene"
@@ -266,38 +273,54 @@ function love.update(dt)
     end
 
     update_transition(dt)
+    require("client/horror/cursor").update(dt)
 end
 
 
--- Per-frame draw: the current scene, with the wipe curtain on top of it.
+-- Per-frame draw: the current scene, with the wipe curtain on top of it and the eye cursor of the horror
+-- mode over everything, all of it through the old television effect (client/crt.lua; `--no-crt` switches
+-- it off).
 function love.draw()
+    local crt = require "client/crt"
     local scene = SceneManager.scenes[SceneManager.current_scene]
+
+    crt.begin_frame()
 
     if scene then
         scene.draw()
     end
 
     draw_transition()
+    require("client/horror/cursor").draw()
+
+    crt.end_frame()
 end
 
 -- Input callbacks below are forwarded to the current scene (when it defines the matching function).
 -- Presses, moves, text and keys are ignored during a wipe so nothing can hit a scene that is about to
 -- change; mousereleased is not blocked, so a drag that began before the wipe can still end.
 function love.mousepressed(x, y, button)
+    -- the eye cursor shuts while a button is held, even one that the scene never gets
+    require("client/horror/cursor").press(button)
+
     if transition.active then return end
 
     local scene = SceneManager.scenes[SceneManager.current_scene]
 
     if scene and scene.mousepressed then
+        x, y = require("client/crt").to_scene(x, y)
         scene.mousepressed(x, y, button)
     end
 end
 
 -- Mouse release; forwarded even during a wipe (see above).
 function love.mousereleased(x, y, button)
+    require("client/horror/cursor").release(button)
+
     local scene = SceneManager.scenes[SceneManager.current_scene]
 
     if scene and scene.mousereleased then
+        x, y = require("client/crt").to_scene(x, y)
         scene.mousereleased(x, y, button)
     end
 end
@@ -309,6 +332,7 @@ function love.mousemoved(x, y)
     local scene = SceneManager.scenes[SceneManager.current_scene]
 
     if scene and scene.mousemoved then
+        x, y = require("client/crt").to_scene(x, y)
         scene.mousemoved(x, y)
     end
 end
@@ -354,6 +378,14 @@ function love.keypressed(key)
 
     if scene and scene.keypressed then
         scene.keypressed(key)
+    end
+end
+
+-- The window lost or got the focus: a button that was held when it was lost never sends its release, so the
+-- eye cursor forgets the held buttons.
+function love.focus(has_focus)
+    if not has_focus and love.graphics then
+        require("client/horror/cursor").release_all()
     end
 end
 

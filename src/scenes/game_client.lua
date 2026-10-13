@@ -15,6 +15,8 @@ local overlays = require "client/overlays"
 local input = require "client/input"
 local messages = require "client/messages"
 local sounds = require "client/sounds"
+local ambience = require "client/horror/ambience"
+local settings_panel = require "client/settings_panel"
 local ai_session = require "ai/session"
 
 local Scene = {}
@@ -26,7 +28,8 @@ local state
 -- a joining player returns to the address menu.
 local function leave_to_menu()
     network.close()
-    sounds.stop_ambient()
+    ambience.stop_ambient()
+    settings_panel.close()
 
     if state ~= nil and state.hosting then
         ai_session.stop()
@@ -50,13 +53,16 @@ end
 --   my_total_score, opponent_total_score   totals shown by the HUD
 --   rematch_response_sent, opponent_left   state of the rematch question
 --   dragging_card, drag_offset_x/y  the card being dragged and where it was grabbed
---   hovered_card                    the hand card lifted by the cursor
+--   pressed_card                    the hand card the mouse is held on and has not moved away from yet: a
+--                                   click when released, a drag (dragging_card) once the mouse moves
+--   hovered_card                    the hand card under the cursor (it is enlarged)
 --   selected_card                   the hand card picked with a click: it stays lifted and is what a click
 --                                   on the discard pile or on KNOCK throws away; it is forgotten when the
 --                                   hand changes (selected_revision: the hand's revision when it was picked)
---   hover_blocked_card              a card that was just put back: the cursor does not lift it until it left
 --   taken_from_discard              card taken from the discard pile this turn (can't be thrown back)
 --   draw_requested                  a stock draw was sent and its answer is pending
+--   deal_cards_left, is_deal_pause_due   cards of the deal still to come, and whether the opponent's first
+--                                   move must wait for the deal to settle (see messages.process_next)
 --   waiting_for_layoff              the layoff scene is about to run (or runs): the network messages that
 --                                   come after "layoff_phase" stay in the inbox for it and for this scene's
 --                                   return
@@ -85,14 +91,16 @@ local function new_state(address, options)
         opponent_left = false,
 
         dragging_card = nil,
+        pressed_card = nil,
         drag_offset_x = 0,
         drag_offset_y = 0,
         hovered_card = nil,
         selected_card = nil,
         selected_revision = 0,
-        hover_blocked_card = nil,
         taken_from_discard = nil,
         draw_requested = false,
+        deal_cards_left = 0,
+        is_deal_pause_due = false,
         waiting_for_layoff = false,
         turn_timer = nil
     }
@@ -128,19 +136,14 @@ local overlay_actions = {
         state.rematch_response_sent = true
         network.send({type = "rematch_response", answer = true})
     end,
-    toggle_fullscreen = function()
-        love.window.setFullscreen(not love.window.getFullscreen())
-    end,
-    cycle_sound = function()
-        sounds.cycle_mode()
-    end,
-    quit = function()
-        love.event.quit()
-    end
+    open_settings = settings_panel.open
 }
 
--- Overlays get the click first; only when none consumed it does it reach the table.
+-- The settings screen (opened from the pause menu) gets the click first, then the overlays; only when none
+-- consumed it does it reach the table.
 function Scene.mousepressed(x, y, button)
+    if settings_panel.mousepressed(x, y, button) then return end
+
     local consumed, action = overlays.handle_click(state, x, y, button)
 
     if consumed then
@@ -153,29 +156,42 @@ function Scene.mousepressed(x, y, button)
     input.mousepressed(state, x, y, button)
 end
 
--- Ignored while paused (pausing drops a dragged card, see keypressed).
+-- Ignored while paused (pausing drops a dragged card, see keypressed), except by the settings screen.
 function Scene.mousereleased(x, y, button)
+    settings_panel.mousereleased(x, y, button)
+
     if state.is_paused then return end
 
     input.mousereleased(state, x, y, button)
 end
 
--- Mouse moves drag the held card; ignored while paused.
+-- Mouse moves drag the held card; ignored while paused, except by the settings screen (a slider).
 function Scene.mousemoved(x, y)
+    settings_panel.mousemoved(x, y)
+
     if state.is_paused then return end
 
     input.mousemoved(state, x, y)
 end
 
--- ESC toggles the pause menu (not after the game is over); pausing drops a card that is being dragged.
+-- The mouse wheel scrolls the settings screen.
+function Scene.wheelmoved(dx, dy)
+    settings_panel.wheelmoved(dy)
+end
+
+-- ESC closes the settings screen if it is open, else toggles the pause menu (not after the game is over);
+-- pausing drops a card that is being dragged or pressed.
 -- Other keys are the keyboard controls of the table (see input.keypressed) unless an overlay covers it.
 function Scene.keypressed(key)
+    if settings_panel.keypressed(key) then return end
+
     if key == "escape" then
         if not state.is_game_over then
             state.is_paused = not state.is_paused
 
             if state.is_paused then
                 state.dragging_card = nil
+                state.pressed_card = nil
             end
         end
     elseif not overlays.covers_table(state) then
@@ -199,9 +215,9 @@ function Scene.update(dt)
         mx, my = -1, -1
     end
 
-    state.player_hand:update(dt, layout.CARD_SPEED, state.dragging_card, state.hovered_card,
-                             state.selected_card)
-    state.opponent_hand:update(dt, layout.CARD_SPEED, state.dragging_card, state.hovered_card)
+    state.player_hand:update(dt, layout.get_card_speed(), state.dragging_card, state.hovered_card,
+                             state.selected_card, layout.get_card_return_speed())
+    state.opponent_hand:update(dt, layout.get_card_speed(), state.dragging_card, state.hovered_card)
     state.deck:update(dt, mx, my)
     state.discard_pile:update(dt, mx, my)
 
@@ -216,7 +232,7 @@ function Scene.update(dt)
 end
 
 -- Draw order, back to front: table (with the spotlight), the watchers, stock, discard pile, eye, our hand,
--- flying cards, opponent's hand, KNOCK button, scores, cracked glass, overlays.
+-- flying cards, opponent's hand, KNOCK button, scores, the card being dragged, cracked glass, overlays.
 function Scene.draw()
     hud.draw_background(state)
     hud.draw_watchers(state)
@@ -224,14 +240,15 @@ function Scene.draw()
     state.deck:draw()
     state.discard_pile:draw()
     hud.draw_eye(state)
+    state.opponent_hand:draw()
 
     state.player_hand:draw(state.dragging_card, state.hovered_card, state.selected_card)
     state.animations:draw()
-    state.opponent_hand:draw()
 
     hud.draw_knock_button(state)
     hud.draw_arrange_button(state)
     hud.draw_scores(state)
+    state.player_hand:draw_dragged(state.dragging_card)
     hud.draw_cracks(state)
 
     overlays.draw(state)

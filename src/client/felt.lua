@@ -50,9 +50,14 @@ local function get_unlit_brightness()
     return NORMAL_UNLIT_BRIGHTNESS + (config.darkness_unlit - NORMAL_UNLIT_BRIGHTNESS) * strength
 end
 
+-- Size of the lights (1 = normal) when the table is lit all over (both rows and the middle): a little
+-- smaller, so that the corners stay dark and the vignette does not seem to vanish.
+felt.OPEN_SPREAD = 0.8
+
 -- Paints the table over the whole window with the given lights (a list of {x, y, level}, at most
--- MAX_LIGHTS; a level of 0 is no light). Resets shader and colour so that the following draws start clean.
-function felt.draw(lights)
+-- MAX_LIGHTS; a level of 0 is no light) of the size `spread` (default 1: normal). Resets shader and colour so
+-- that the following draws start clean.
+function felt.draw(lights, spread)
     local sent = {}
     for i = 1, MAX_LIGHTS do
         local light = lights[i]
@@ -64,6 +69,7 @@ function felt.draw(lights)
     spotlight_shader:send("felt_color", FELT_COLOR)
     spotlight_shader:send("unlit_brightness", get_unlit_brightness())
     spotlight_shader:send("lights", unpack(sent))
+    spotlight_shader:send("spread", spread or 1)
 
     love.graphics.setColor(1, 1, 1, 1)
     love.graphics.draw(get_white_pixel(), 0, 0, 0, love.graphics.getWidth(), love.graphics.getHeight())

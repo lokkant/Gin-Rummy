@@ -7,6 +7,7 @@ require 'shaders'
 
 local love = require "love"
 local ui = require "ui"
+local shadows = require "client/shadows"
 
 -- Creates an empty pile at (x, y); `texture` is the empty-slot image.
 function DiscardPile(x, y, texture, scaleX, scaleY)
@@ -78,6 +79,14 @@ function DiscardPile(x, y, texture, scaleX, scaleY)
         local offset_y = (self.hover_scale - 1.0) * height / 2
 
         local currentShader = love.graphics.getShader()
+
+        -- the shadow of the top card first (the empty slot has none); a pile under the cursor floats a little
+        if self.highest_card ~= nil then
+            shadows.draw_texture(self.highest_card.texture, self.x + width / 2, self.y + height / 2, 0,
+                                 self.scaleX * self.hover_scale, self.scaleY * self.hover_scale,
+                                 (self.hover_scale - 1) * 1.6)
+        end
+
         love.graphics.setShader(card_shader)
         card_shader:send("time", love.timer.getTime())
 

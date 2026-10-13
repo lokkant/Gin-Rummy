@@ -13,8 +13,16 @@ local love = require "love"
 
 local layout = {}
 
--- Speed of cards sliding into place and flying, in pixels per second.
-layout.CARD_SPEED = 1000
+-- The global UI scale (main.lua: BASE_SCALE) of a window of the reference size, 1920 x 1080.
+layout.REFERENCE_SCALE = 2.6
+
+-- Speed of cards sliding into place and flying, in pixels per second of a window of the reference size (see
+-- get_card_speed for the speed in the current window).
+layout.CARD_SPEED = 1300
+
+-- Speed, in pixels per second of the reference window, of a card that was dragged and let go and goes back
+-- to its place in the hand (see get_card_return_speed).
+layout.CARD_RETURN_SPEED = 2000
 
 -- Top of the opponent's / our card row as a fraction of the window height (design values at 1080 px).
 local OPPONENT_Y_FRACTION = 100 / 1080
@@ -50,6 +58,24 @@ local function get_textures()
     end
 
     return textures
+end
+
+-- Returns how big the table is drawn now compared with the reference window (1.0 at 1920 x 1080): the
+-- factor that turns a size or a speed in reference pixels into pixels of this window.
+function layout.get_size_factor()
+    return (scale or layout.REFERENCE_SCALE) / layout.REFERENCE_SCALE
+end
+
+-- Returns the speed of sliding and flying cards in pixels per second of this window: CARD_SPEED scaled with
+-- the size of the table, so a card needs the same time for its way in a small window as in a big one.
+function layout.get_card_speed()
+    return layout.CARD_SPEED * layout.get_size_factor()
+end
+
+-- Returns the speed of a released card going back to the hand in pixels per second of this window
+-- (CARD_RETURN_SPEED scaled with the size of the table).
+function layout.get_card_return_speed()
+    return layout.CARD_RETURN_SPEED * layout.get_size_factor()
 end
 
 -- Draw scale of a card: the global UI scale divided by the art's resolution factor.

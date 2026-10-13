@@ -10,10 +10,11 @@ require 'shaders'
 local love = require "love"
 local ui = require "ui"
 local knock = require "client/knock"
-local eye = require "client/eye"
+local eye = require "client/horror/eye"
 local impatience = require "client/impatience"
 local sounds = require "client/sounds"
-local watchers = require "client/watchers"
+local watchers = require "client/horror/watchers"
+local ambience = require "client/horror/ambience"
 local felt = require "client/felt"
 local horror = require "client/horror"
 local config = require "config"
@@ -65,6 +66,7 @@ function hud.load(state)
     state.time_factor = 1
     state.eye_peek = {wait = nil, remaining = 0}
     sounds.load()
+    ambience.load()
 end
 
 -- Whose turn the light shows: "me", "opponent" or nil when nobody's (before the match, while a round
@@ -153,21 +155,21 @@ function hud.update(state, dt)
     local opponent_stress = get_opponent_stress(state)
 
     if impatience.update(state.impatience, dt, state.turn_timer, state.is_my_turn) then
-        sounds.stop_heartbeat()
+        ambience.stop_heartbeat()
         sounds.play_crack()
     end
 
     -- The heart beats from the moment the eye starts to turn red until the glass cracks.
-    sounds.update_heartbeat(dt, state.impatience.stress, state.impatience.crack == nil)
-    sounds.update_opponent_heartbeat(dt, opponent_stress, side == "opponent")
+    ambience.update_heartbeat(dt, state.impatience.stress, state.impatience.crack == nil)
+    ambience.update_opponent_heartbeat(dt, opponent_stress, side == "opponent")
 
     -- Faint hum that comes and goes (it fades away while we hesitate), and the rare rustle and knock from
     -- the dark side, which only come when nothing happens on the table.
     local is_quiet = state.has_started_first_game and not state.is_game_over and side ~= nil and
                      not state.animations:is_busy() and not state.animations:is_active("discard_pile")
-    sounds.update_ambient(dt, state.impatience.stress, state.is_my_turn)
-    sounds.update_phantom(dt, is_quiet)
-    sounds.update_knock(dt, is_quiet)
+    ambience.update_ambient(dt, state.impatience.stress, state.is_my_turn)
+    ambience.update_phantom(dt, is_quiet)
+    ambience.update_knock(dt, is_quiet)
     sounds.update(dt)
     state.eye.stress = state.impatience.stress
 
@@ -225,8 +227,11 @@ function hud.draw_background(state)
     local top_level = math.max(spotlight.open, 1 - spotlight.turn)
     local bottom_level = math.max(spotlight.open, spotlight.turn)
 
+    -- the more the table is lit all over, the smaller the lights (felt.OPEN_SPREAD), so the corners stay dark
+    local spread = 1 - (1 - felt.OPEN_SPREAD) * spotlight.open
+
     felt.draw({{0.5, felt.LIGHT_Y_OPPONENT, top_level}, {0.5, felt.LIGHT_Y_PLAYER, bottom_level},
-               {0.5, 0.5, spotlight.open}})
+               {0.5, 0.5, spotlight.open}}, spread)
 end
 
 -- Draws the KNOCK button (red when knocking is possible right now, grey otherwise) and the deadwood count

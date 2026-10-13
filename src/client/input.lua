@@ -30,12 +30,10 @@ for slot = 1, 10 do
 end
 
 -- Picks `card`, or puts the pick back when it is the picked card already. The pick is tied to the current
--- revision of the hand (see update_hover). A card put back stays down until the cursor has left it, so it
--- does not jump up again under the cursor (state.hover_blocked_card).
+-- revision of the hand (see update_hover).
 local function toggle_selection(state, card)
     if state.selected_card == card then
         state.selected_card = nil
-        state.hover_blocked_card = card
     else
         state.selected_card = card
         state.selected_revision = state.player_hand.revision
@@ -55,9 +53,12 @@ local function try_discard(state, card)
     network.send({type = "put_card_to_discard_pile", card = card.rank .. "_" .. card.suit})
 
     state.player_hand:remove_card(card.rank, card.suit)
+    -- it flies at its normal size and upright
+    card.zoom = 1
+    card.tilt = 0
     state.animations:move_card(card, function()
         return state.discard_pile:get_position()
-    end, layout.CARD_SPEED, {
+    end, layout.get_card_speed(), {
         tag = "discard_pile",
         blocking = true,
         on_finish = function()
@@ -131,12 +132,13 @@ function input.mousepressed(state, x, y, button)
             end
         end
     -- dragging card
-    elseif state.dragging_card == nil then
+    elseif state.dragging_card == nil and state.pressed_card == nil then
         for i = #hand.cards, 1, -1 do
             local card = hand.cards[i]
             if card:mousepressed(x, y) then
                 local card_x, card_y = card:get_position()
-                state.dragging_card = card
+                -- not a drag yet: it becomes one when the mouse moves (see input.mousemoved)
+                state.pressed_card = card
                 state.drag_press_x, state.drag_press_y = x, y
                 state.drag_offset_x = x - card_x
                 state.drag_offset_y = y - card_y
@@ -146,24 +148,35 @@ function input.mousepressed(state, x, y, button)
     end
 end
 
--- Releasing the left button ends the drag. A press that did not move (see CLICK_DISTANCE) is a click: it
--- picks the card (state.selected_card), or puts the pick back when the card was already picked. A real drag
--- that ends on the discard pile discards the card (see try_discard; any other drop there is an invalid move:
+-- Returns how far (x, y) is from the point where the mouse was pressed on a card, in pixels (infinite when
+-- there was no press).
+local function distance_from_press(state, x, y)
+    if state.drag_press_x == nil then return math.huge end
+
+    return math.sqrt((x - state.drag_press_x) ^ 2 + (y - state.drag_press_y) ^ 2)
+end
+
+-- Releasing the left button ends the press or the drag. A press that did not move (see CLICK_DISTANCE) is a
+-- click: it picks the card (state.selected_card), or puts the pick back when the card was already picked,
+-- and the card is never treated as dragged, so it does not change its look for the click. A real drag that
+-- ends on the discard pile discards the card (see try_discard; any other drop there is an invalid move:
 -- not our turn, nothing drawn yet, the card just taken from the pile).
 function input.mousereleased(state, x, y, button)
     local card = state.dragging_card
+    local pressed = state.pressed_card
 
-    if card ~= nil and button == 1 then
-        local moved = math.huge
-        if state.drag_press_x ~= nil then
-            moved = math.sqrt((x - state.drag_press_x) ^ 2 + (y - state.drag_press_y) ^ 2)
-        end
+    if button == 1 then state.pressed_card = nil end
 
-        if moved < CLICK_DISTANCE then
-            toggle_selection(state, card)
-            state.dragging_card = nil
+    if pressed ~= nil and button == 1 then
+        if distance_from_press(state, x, y) < CLICK_DISTANCE then
+            toggle_selection(state, pressed)
+            -- the cursor is still on the card: it stays enlarged through the click
+            state.hovered_card = pressed
             return
         end
+
+        -- the mouse got far away without a move event: a drag that ends here
+        card = pressed
     end
 
     if card ~= nil and state.discard_pile:mousepressed(x, y) then
@@ -173,8 +186,14 @@ function input.mousereleased(state, x, y, button)
     if button == 1 then state.dragging_card = nil end
 end
 
--- A dragged card follows the cursor, keeping the offset at which it was grabbed.
+-- A press on a card turns into a drag once the mouse has moved CLICK_DISTANCE away; a dragged card follows
+-- the cursor, keeping the offset at which it was grabbed.
 function input.mousemoved(state, x, y)
+    if state.pressed_card ~= nil and distance_from_press(state, x, y) >= CLICK_DISTANCE then
+        state.dragging_card = state.pressed_card
+        state.pressed_card = nil
+    end
+
     if state.dragging_card then
         state.dragging_card:set_position(x - state.drag_offset_x, y - state.drag_offset_y)
     end
@@ -182,10 +201,10 @@ end
 
 -- Keyboard: a digit key or minus picks that card of the hand (or puts it back), Space throws the picked
 -- card onto the discard pile and Enter knocks with it. Space and Enter do nothing while no card is picked;
--- a refused throw or knock gets the soft "no" sound like the same move with the mouse. Ignored while a card
--- is being dragged.
+-- a refused throw or knock gets the soft "no" sound like the same move with the mouse. Ignored while the
+-- mouse is held on a card.
 function input.keypressed(state, key)
-    if state.dragging_card ~= nil then return end
+    if state.dragging_card ~= nil or state.pressed_card ~= nil then return end
 
     local slot = SLOT_OF_KEY[key]
 
@@ -201,9 +220,9 @@ function input.keypressed(state, key)
     end
 end
 
--- (mx, my) is the cursor. The card under it is lifted; a dragged card has no hover. The pick is forgotten
--- as soon as the hand changed in any way (a card drawn or thrown, the round ended, the hand was repaired).
--- A card that was just put back is not lifted by the cursor again until the cursor has been off it.
+-- (mx, my) is the cursor. The card under it is enlarged (hovered_card); a dragged card has no hover. The
+-- pick is forgotten as soon as the hand changed in any way (a card drawn or thrown, the round ended, the
+-- hand was repaired).
 function input.update_hover(state, mx, my)
     local hand = state.player_hand
 
@@ -216,15 +235,7 @@ function input.update_hover(state, mx, my)
         return
     end
 
-    local candidate = hand:get_card_at(mx, my, state.hovered_card, state.selected_card)
-
-    if candidate ~= nil and candidate == state.hover_blocked_card then
-        candidate = nil
-    else
-        state.hover_blocked_card = nil
-    end
-
-    state.hovered_card = candidate
+    state.hovered_card = hand:get_card_at(mx, my, state.selected_card)
 end
 
 return input

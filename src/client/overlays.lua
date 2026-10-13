@@ -6,7 +6,7 @@
 local love = require "love"
 local network = require "network"
 local ui = require "ui"
-local sounds = require "client/sounds"
+local settings_panel = require "client/settings_panel"
 
 local overlays = {}
 
@@ -17,9 +17,6 @@ local PAUSE_BUTTON_WIDTH = 340
 local PAUSE_BUTTON_HEIGHT = 50
 local BACK_BUTTON_WIDTH = 260
 local BACK_BUTTON_HEIGHT = 50
-
--- The label of the sound button for each sound mode (client/sounds.lua).
-local SOUND_MODE_LABELS = {all = "Sound: ALL", essential = "Sound: ESSENTIAL ONLY", off = "Sound: OFF"}
 
 -- Button colours, RGBA.
 local GREEN = {0.3, 0.6, 0.3, 1}
@@ -41,18 +38,17 @@ local function get_rematch_buttons()
     }
 end
 
--- Returns {fullscreen, sound, quit} rects: three buttons stacked around the middle of the screen.
+-- Returns {settings, menu} rects: two buttons stacked around the middle of the screen.
 local function get_pause_buttons()
     local w, h = love.graphics.getWidth(), love.graphics.getHeight()
     local spacing = 20
     local row = PAUSE_BUTTON_HEIGHT + spacing
-    local start_y = h / 2 - 10 - row
+    local start_y = h / 2 - 10 - row / 2
     local x = w / 2 - PAUSE_BUTTON_WIDTH / 2
 
     return {
-        fullscreen = {x = x, y = start_y, w = PAUSE_BUTTON_WIDTH, h = PAUSE_BUTTON_HEIGHT},
-        sound = {x = x, y = start_y + row, w = PAUSE_BUTTON_WIDTH, h = PAUSE_BUTTON_HEIGHT},
-        quit = {x = x, y = start_y + row * 2, w = PAUSE_BUTTON_WIDTH, h = PAUSE_BUTTON_HEIGHT}
+        settings = {x = x, y = start_y, w = PAUSE_BUTTON_WIDTH, h = PAUSE_BUTTON_HEIGHT},
+        menu = {x = x, y = start_y + row, w = PAUSE_BUTTON_WIDTH, h = PAUSE_BUTTON_HEIGHT}
     }
 end
 
@@ -100,7 +96,8 @@ function overlays.covers_table(state)
 end
 
 -- Returns (consumed, action): whether an overlay took the click and which action it asks for:
--- "leave", "rematch_yes", "rematch_no", "toggle_fullscreen", "cycle_sound", "quit" or nil.
+-- "leave", "rematch_yes", "rematch_no", "open_settings" or nil. While the settings
+-- screen is open it takes the clicks itself (the scene passes them to client/settings_panel.lua first).
 -- Priority: no game / lost connection (back button), then the pause menu, then the game over screen.
 function overlays.handle_click(state, x, y, button)
     -- The pause menu has its own buttons, so the back button is only offered outside of it.
@@ -117,12 +114,10 @@ function overlays.handle_click(state, x, y, button)
 
         local buttons = get_pause_buttons()
 
-        if ui.point_in_rect(x, y, buttons.fullscreen) then
-            return true, "toggle_fullscreen"
-        elseif ui.point_in_rect(x, y, buttons.sound) then
-            return true, "cycle_sound"
-        elseif ui.point_in_rect(x, y, buttons.quit) then
-            return true, "quit"
+        if ui.point_in_rect(x, y, buttons.settings) then
+            return true, "open_settings"
+        elseif ui.point_in_rect(x, y, buttons.menu) then
+            return true, "leave"
         end
 
         return true, nil
@@ -274,8 +269,7 @@ local function draw_connection(state, message)
                          w * 0.2, h / 2 + 15, w * 0.6, "center")
 end
 
--- Draws the pause menu: dark veil, title and the three buttons (the fullscreen and sound labels show their
--- current state).
+-- Draws the pause menu: dark veil, title and the two buttons.
 local function draw_pause(state)
     local w, h = love.graphics.getWidth(), love.graphics.getHeight()
 
@@ -284,17 +278,14 @@ local function draw_pause(state)
 
     love.graphics.setFont(state.fonts.base)
     love.graphics.setColor(1, 1, 1, 1)
-    love.graphics.printf("PAUSED", 0, h / 2 - 200, w, "center")
+    love.graphics.printf("PAUSED", 0, h / 2 - 160, w, "center")
 
     local buttons = get_pause_buttons()
 
-    ui.draw_button(buttons.fullscreen, "Fullscreen: " .. (love.window.getFullscreen() and "ON" or "OFF"), GRAY)
-    ui.draw_button(buttons.sound, SOUND_MODE_LABELS[sounds.get_mode()], GRAY)
-    ui.draw_button(buttons.quit, "QUIT GAME", DARK_RED)
+    ui.draw_button(buttons.settings, "SETTINGS", GRAY)
+    ui.draw_button(buttons.menu, "MAIN MENU", DARK_RED)
 
-    love.graphics.printf("Essential sounds: cards, heartbeat, glass and invalid moves", 0,
-                         buttons.quit.y + buttons.quit.h + 25, w, "center")
-    love.graphics.printf("Press ESC to resume", 0, buttons.quit.y + buttons.quit.h + 55, w, "center")
+    love.graphics.printf("Press ESC to resume", 0, buttons.menu.y + buttons.menu.h + 30, w, "center")
 end
 
 -- Draws all overlays, later ones on top: round result, waiting banner, end screen, connection message,
@@ -321,6 +312,8 @@ function overlays.draw(state)
     if state.is_paused then
         draw_pause(state)
     end
+
+    settings_panel.draw()
 end
 
 return overlays

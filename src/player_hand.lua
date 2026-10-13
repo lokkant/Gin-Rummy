@@ -1,4 +1,5 @@
--- The local player's hand (client side): fan layout, hover lift, hit testing, drawing with meld highlights
+-- The local player's hand (client side): fan layout, hover zoom, lift of the picked card, hit testing,
+-- drawing with meld highlights
 -- and the meld analysis behind the KNOCK button. Global constructor-style class: PlayerHand(x, y),
 -- x = horizontal centre of the fan, y = top of the cards at the centre.
 -- The cards are kept sorted: first by the meld arrangement currently shown (best_combinations), then the
@@ -7,6 +8,8 @@
 require 'card'
 require 'shaders'
 require 'best_melds'
+
+local shadows = require "client/shadows"
 
 local love = require "love"
 
@@ -47,11 +50,11 @@ function PlayerHand(x, y)
 
 
     -- Returns the card under the point (x, y), or nil. Hit testing uses the REST positions, not the
-    -- animated ones: a hovered card is lifted away from the cursor, and testing its moving position would
-    -- make it flicker between hovered and not hovered. `hovered_card` is the card lifted by the cursor and
-    -- `selected_card` the one the player picked with a click (it stays lifted); both own the strip they were
-    -- lifted over.
-    function self:get_card_at(x, y, hovered_card, selected_card)
+    -- animated ones: the picked card is lifted away from the cursor, and testing its moving position would
+    -- make it flicker. `selected_card` is the card the player picked with a click (it stays lifted); it also
+    -- owns the strip it was lifted over, so the cursor can stay in that strip. The zoom of a hovered card
+    -- changes nothing here.
+    function self:get_card_at(x, y, selected_card)
         -- Later cards are drawn on top, so test from the last to the first.
         for i = #self.cards, 1, -1 do
             local card = self.cards[i]
@@ -62,11 +65,9 @@ function PlayerHand(x, y)
             end
         end
 
-        -- A lifted card also owns the strip it was lifted over (between its raised top and its rest top), so
-        -- the cursor can stay in that strip without losing the hover.
-        if hovered_card ~= nil or selected_card ~= nil then
+        if selected_card ~= nil then
             for i, card in ipairs(self.cards) do
-                if card == hovered_card or card == selected_card then
+                if card == selected_card then
                     local rx, ry = self:get_rest_position(i)
                     local lift = card:get_height() / 6
                     if x >= rx and x <= rx + card:get_width() and y >= ry - lift and y < ry then
@@ -80,19 +81,27 @@ function PlayerHand(x, y)
     end
 
 
-    -- Moves the cards towards their rest positions at `speed` pixels per second. The hovered and the selected
-    -- card are raised by a sixth of its height; the dragged card follows the mouse and is skipped.
-    function self:update(dt, speed, dragging_card, hovered_card, selected_card)
+    -- Moves the cards towards their rest positions at `speed` pixels per second. The selected card is raised
+    -- by a sixth of its height; the hovered and the dragged card grow (animate_zoom) but keep their place,
+    -- and the dragged card also leans with its speed (animate_tilt). The dragged card follows the mouse and
+    -- is not moved here; once released it goes back to its place at `return_speed` (default: `speed`).
+    function self:update(dt, speed, dragging_card, hovered_card, selected_card, return_speed)
         for i, card in ipairs(self.cards) do
-            if card ~= dragging_card then
-                local target_x, target_y = self:get_rest_position(i)
+            card:animate_zoom(dt, card == hovered_card, card == dragging_card)
+            card:animate_tilt(dt, card == dragging_card)
 
-                if card == hovered_card or card == selected_card then
-                    target_y = target_y - card:get_height() / 6
-                end
+            local target_x, target_y = self:get_rest_position(i)
+            local rest_y = target_y
 
-                card:move_to(dt, speed, target_x, target_y)
+            if card == selected_card then
+                target_y = target_y - card:get_height() / 6
             end
+
+            card:move_in_hand(dt, speed, return_speed or speed, target_x, target_y, card == dragging_card)
+
+            -- the height above the place in the hand gives the shadow its distance (the dragged card is high
+            -- through its zoom)
+            card.lift = card == dragging_card and 0 or math.max(0, rest_y - card.y)
         end
     end
 
@@ -238,66 +247,64 @@ function PlayerHand(x, y)
     end
 
 
-    -- Draws the hand in two passes. First the cards of the shown arrangement, each meld outlined by the
-    -- highlight shader in its own colour (the hovered or dragged ones use the variant with a shine). Then
-    -- the rest with the plain noise shader (hovered / dragged ones again with the shine variants).
-    -- update_card_order puts melded cards first, so the first count - 1 cards of self.cards are the melded
-    -- ones and the loop for the rest starts at index `count`. The previous shader is restored at the end.
-    function self:draw(dragging_card, hovered_card, selected_card)
-        -- the hovered and the selected card are drawn with the shine
-        local function is_lifted(card)
-            return card == hovered_card or card == selected_card
+    -- Returns the number (1, 2, 3) of the meld of the shown arrangement that holds `card`, or nil.
+    function self:get_meld_index(card)
+        for i, combination in ipairs(self:get_current_combination()) do
+            for _, meld_card in ipairs(combination) do
+                if meld_card == card then return i end
+            end
         end
+
+        return nil
+    end
+
+
+    -- Draws one card with the shader of its state: a melded card with the outline of its meld (colour of the
+    -- meld number), any other card with the plain shimmer; `is_shining` (hovered, picked or dragged) uses the
+    -- variants with the shine. The shadow of the card is drawn first. Leaves that shader set.
+    local function draw_styled(card, meld_index, is_shining, nervousness)
+        shadows.draw(card, true, self.nervousness)
+
+        local shader
+        if meld_index ~= nil then
+            shader = is_shining and highlight_hovered_card_shader or highlight_card_shader
+        else
+            shader = is_shining and hovered_card_shader or card_shader
+        end
+
+        love.graphics.setShader(shader)
+        shader:send("time", love.timer.getTime())
+        if meld_index ~= nil then
+            shader:send("highlight_color", combination_colors[meld_index])
+        end
+
+        card:draw(true, self.nervousness)
+    end
+
+
+    -- Draws the hand in the order of self.cards (the cards of the shown arrangement first, then the rest),
+    -- every card with the style of its state (see draw_styled). The dragged card is left out: the scene
+    -- draws it last with draw_dragged, above everything else. The previous shader is restored at the end.
+    function self:draw(dragging_card, hovered_card, selected_card)
+        local currentShader = love.graphics.getShader()
+
+        for _, card in ipairs(self.cards) do
+            if card ~= dragging_card then
+                draw_styled(card, self:get_meld_index(card), card == hovered_card or card == selected_card)
+            end
+        end
+
+        love.graphics.setShader(currentShader)
+    end
+
+
+    -- Draws the card that is being dragged (nothing when `dragging_card` is nil). Called by the scene after
+    -- everything else on the table so the card is above all cards and objects.
+    function self:draw_dragged(dragging_card)
+        if dragging_card == nil then return end
 
         local currentShader = love.graphics.getShader()
-        love.graphics.setShader(highlight_card_shader)
-        highlight_card_shader:send("time", love.timer.getTime())
-
-        local colors = combination_colors
-        local count = 1
-
-        for i, combination in ipairs(self.best_combinations[self.index_of_combination]) do
-            for _, card in ipairs(combination) do
-                if not is_lifted(card) and card ~= dragging_card then
-                    highlight_card_shader:send("highlight_color", colors[i])
-                    card:draw(true, self.nervousness)
-                else
-                    love.graphics.setShader(highlight_hovered_card_shader)
-                    highlight_hovered_card_shader:send("time", love.timer.getTime())
-                    highlight_hovered_card_shader:send("highlight_color", colors[i])
-
-                    card:draw(true, self.nervousness)
-
-                    love.graphics.setShader(highlight_card_shader)
-                end
-                count = count + 1
-            end
-        end
-
-        love.graphics.setShader(card_shader)
-        card_shader:send("time", love.timer.getTime())
-
-        for ind = count, #self.cards do
-            local card = self.cards[ind]
-            if not is_lifted(card) and card ~= dragging_card then
-                card:draw(true, self.nervousness)
-            elseif is_lifted(card) then
-                love.graphics.setShader(hovered_card_shader)
-                hovered_card_shader:send("time", love.timer.getTime())
-
-                card:draw(true, self.nervousness)
-
-                love.graphics.setShader(card_shader)
-            elseif card == dragging_card then
-                love.graphics.setShader(dragging_card_shader)
-                dragging_card_shader:send("time", love.timer.getTime())
-
-                card:draw(true, self.nervousness)
-
-                love.graphics.setShader(card_shader)
-            end
-        end
-
+        draw_styled(dragging_card, self:get_meld_index(dragging_card), true)
         love.graphics.setShader(currentShader)
     end
 

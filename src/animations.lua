@@ -4,6 +4,8 @@
 -- An animation is a table {tag, blocking, on_finish, step(dt) -> done, draw, card}. `blocking` animations
 -- hold back the processing of server messages (is_busy), `tag` names a group for is_active / cancel.
 
+local shadows = require "client/shadows"
+
 -- Creates a scheduler with an empty animation list.
 function Animations()
     local self = {}
@@ -32,6 +34,7 @@ function Animations()
                 return card.x == target_x and card.y == target_y
             end,
             draw = function()
+                if card.texture then shadows.draw(card, false, 1, shadows.FLIGHT_ALTITUDE) end
                 card:draw()
             end
         })

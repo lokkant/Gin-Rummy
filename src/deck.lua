@@ -5,6 +5,7 @@
 local love = require "love"
 local ui = require "ui"
 local horror = require "client/horror"
+local shadows = require "client/shadows"
 
 -- Creates the pile at (x, y); hover_scale starts at 1 (no enlargement).
 function Deck(x, y, texture, scaleX, scaleY)
@@ -36,6 +37,11 @@ function Deck(x, y, texture, scaleX, scaleY)
         local height = self.texture:getHeight() * self.scaleY
         local offset_x = (scale_now - 1.0) * width / 2
         local offset_y = (scale_now - 1.0) * height / 2
+
+        -- the shadow first; a pile under the cursor floats a little
+        shadows.draw_texture(self.texture, self.x + width / 2, self.y + height / 2, 0,
+                             self.scaleX * scale_now, self.scaleY * scale_now,
+                             (self.hover_scale - 1) * 1.6)
 
         love.graphics.draw(self.texture,
             self.x - offset_x,

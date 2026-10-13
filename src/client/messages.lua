@@ -22,6 +22,17 @@ local KNOCK_PAUSE_DURATION = 2
 local ROUND_RESULT_DURATION = 6
 -- Seconds the end screen stays before returning to the menu after the opponent left.
 local LEAVE_DELAY = 3
+-- The deal is this many cards (ten for each player). When the opponent moves first their first move waits
+-- until the dealt cards have settled in the hands, and then DEAL_END_PAUSE seconds more.
+local DEAL_CARDS = 20
+local DEAL_END_PAUSE = 0.5
+-- The messages that show a move of the opponent (the first of them is held back after a deal).
+local OPPONENT_MOVES = {
+    opponent_get_card_from_deck = true,
+    opponent_get_card_from_discard_pile = true,
+    opponent_place_card_to_discard_pile = true,
+    knock_discard = true
+}
 
 -- Shallow copy of a table's fields; used to clone the reference card back.
 local function copy(original)
@@ -61,7 +72,7 @@ end
 local function fly_to_discard_pile(state, flying_card, options)
     state.animations:move_card(flying_card, function()
         return state.discard_pile:get_position()
-    end, layout.CARD_SPEED, options)
+    end, layout.get_card_speed(), options)
 end
 
 -- Returns the name ("7_heart") of a card object.
@@ -98,9 +109,9 @@ local function repair_hand(state, names)
     end
 
     state.dragging_card = nil
+    state.pressed_card = nil
     state.hovered_card = nil
     state.selected_card = nil
-    state.hover_blocked_card = nil
     state.player_hand:reset()
 
     for _, name in ipairs(names) do
@@ -150,6 +161,7 @@ local function reset_table(state, message)
     horror.set_match_enabled(message.horror)
     state.turn_limits = nil
     state.dragging_card = nil
+    state.pressed_card = nil
     state.taken_from_discard = nil
     state.draw_requested = false
     state.player_hand:reset()
@@ -158,6 +170,8 @@ local function reset_table(state, message)
     state.is_my_turn = false
     state.animations:cancel("round_result")
     state.round_result = nil
+    state.deal_cards_left = DEAL_CARDS
+    state.is_deal_pause_due = true
 end
 
 -- Goes back to the menu after LEAVE_DELAY seconds, so the player can read why. The animation is tagged
@@ -206,6 +220,9 @@ local handlers = {}
 
 -- Our turn begins: forget the card taken from the discard pile last turn and allow a new draw request.
 function handlers.is_my_turn(state, message)
+    -- we move first: nothing of the opponent's has to wait for the deal
+    if message.answer then state.is_deal_pause_due = false end
+
     state.turn_timer = message.limits and {elapsed = 0, limits = message.limits} or nil
     state.turn_limits = message.limits
     state.taken_from_discard = nil
@@ -236,6 +253,7 @@ end
 -- The opponent took a face-down card from the stock.
 function handlers.opponent_get_card_from_deck(state)
     add_opponent_card(state, state.deck:get_position())
+    state.deal_cards_left = math.max(0, (state.deal_cards_left or 0) - 1)
 end
 
 -- The opponent discards: a hidden card flies to the pile and the real face-up card replaces it when it
@@ -270,6 +288,7 @@ function handlers.get_card_from_deck(state, message)
     state.draw_requested = false
     state.player_hand:add_card(card)
     sounds.play_card(1)
+    state.deal_cards_left = math.max(0, (state.deal_cards_left or 0) - 1)
 
     -- a game step: the turn timer starts again
     if state.turn_timer then state.turn_timer.elapsed = 0 end
@@ -311,6 +330,7 @@ end
 -- so this scene keeps its state.
 function handlers.layoff_phase(state, message)
     state.dragging_card = nil
+    state.pressed_card = nil
     state.is_my_turn = false
     SceneManager.switch("layoff", message)
 end
@@ -373,6 +393,7 @@ function handlers.game_over(state, message)
     state.is_paused = false
     state.is_my_turn = false
     state.dragging_card = nil
+    state.pressed_card = nil
     state.rematch_response_sent = false
     state.opponent_left = false
 
@@ -438,10 +459,32 @@ function messages.receive(state)
     end
 end
 
+-- True when every card of both hands has arrived at its place (none is still sliding).
+local function are_hands_settled(state)
+    for _, card in ipairs(state.player_hand.cards) do
+        if not card.is_active then return false end
+    end
+    for _, card in ipairs(state.opponent_hand.cards) do
+        if not card.is_active then return false end
+    end
+
+    return true
+end
+
 -- Handles at most one queued message per frame, and only while no blocking animation is running. This is
--- what puts the server's bursts of messages in order with the animations.
+-- what puts the server's bursts of messages in order with the animations. When the opponent moves first
+-- after a deal (a computer opponent does not wait for our screen), its first move is held back until the
+-- dealt cards have settled, and then a short pause follows.
 function messages.process_next(state)
     if state.animations:is_busy() or #state.pending_messages == 0 then return end
+
+    if state.is_deal_pause_due and state.deal_cards_left == 0 and OPPONENT_MOVES[state.pending_messages[1].type] then
+        if not are_hands_settled(state) then return end
+
+        state.is_deal_pause_due = false
+        state.animations:delay(DEAL_END_PAUSE, {blocking = true})
+        return
+    end
 
     -- A correction replaces the pile, so it waits until a card that is still flying onto it has landed (it
     -- would be added a second time).

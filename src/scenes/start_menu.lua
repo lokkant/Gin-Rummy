@@ -2,7 +2,8 @@
 -- strength button; a server for this computer only and the computer player start at once), to join
 -- somebody's game ("menu", scenes/connect_menu.lua), to host one ("host", scenes/host_setup.lua: port,
 -- settings, then the game server starts inside this program and the player enters the room as a normal
--- player) or to make a server settings file ("config", scenes/config_editor.lua).
+-- player) or to change their own settings (the screen of client/settings_panel.lua, drawn over this menu).
+-- A server settings file is made from the host screen (scenes/config_editor.lua).
 
 local love = require "love"
 local config = require "config"
@@ -11,6 +12,7 @@ local server_config = require "server_config"
 local ai_session = require "ai/session"
 local ui = require "ui"
 local felt = require "client/felt"
+local settings_panel = require "client/settings_panel"
 
 local Scene = {}
 
@@ -48,7 +50,7 @@ local function get_layout()
         level = {x = x + BUTTON_WIDTH + BUTTON_GAP, y = top, w = LEVEL_BUTTON_WIDTH, h = BUTTON_HEIGHT},
         join = {x = x, y = top + ROW_SPACING, w = BUTTON_WIDTH, h = BUTTON_HEIGHT},
         host = {x = x, y = top + ROW_SPACING * 2, w = BUTTON_WIDTH, h = BUTTON_HEIGHT},
-        config = {x = x, y = top + ROW_SPACING * 3, w = BUTTON_WIDTH, h = BUTTON_HEIGHT},
+        settings = {x = x, y = top + ROW_SPACING * 3, w = BUTTON_WIDTH, h = BUTTON_HEIGHT},
         quit = {x = x, y = top + ROW_SPACING * 4.2, w = BUTTON_WIDTH, h = BUTTON_HEIGHT}
     }
 end
@@ -58,6 +60,7 @@ end
 function Scene.load()
     server_config.reset()
     error_message = nil
+    settings_panel.close()
 
     if font == nil then
         title_font = love.graphics.newFont("ArchivoBlack-Regular.ttf", 64)
@@ -101,8 +104,9 @@ local function get_level_label()
 end
 
 -- The buttons: play against the computer, its strength (one click moves to the next, from strong back to
--- simple), join (to the address screen), host (to the host screen), create a settings file, quit.
+-- simple), join (to the address screen), host (to the host screen), settings, quit.
 function Scene.mousepressed(x, y, button)
+    if settings_panel.mousepressed(x, y, button) then return end
     if button ~= 1 then return end
 
     local rects = get_layout()
@@ -115,11 +119,32 @@ function Scene.mousepressed(x, y, button)
         SceneManager.switch("menu")
     elseif ui.point_in_rect(x, y, rects.host) then
         SceneManager.switch("host")
-    elseif ui.point_in_rect(x, y, rects.config) then
-        SceneManager.switch("config", "start")
+    elseif ui.point_in_rect(x, y, rects.settings) then
+        settings_panel.open()
     elseif ui.point_in_rect(x, y, rects.quit) then
-        love.event.quit()
+        -- the wipe plays first, the program closes when the screen is covered
+        SceneManager.flash(love.event.quit)
     end
+end
+
+-- A slider of the settings screen follows the mouse.
+function Scene.mousemoved(x, y)
+    settings_panel.mousemoved(x, y)
+end
+
+-- Letting go of a slider of the settings screen saves it.
+function Scene.mousereleased(x, y, button)
+    settings_panel.mousereleased(x, y, button)
+end
+
+-- The mouse wheel scrolls the settings screen.
+function Scene.wheelmoved(dx, dy)
+    settings_panel.wheelmoved(dy)
+end
+
+-- ESC closes the settings screen.
+function Scene.keypressed(key)
+    settings_panel.keypressed(key)
 end
 
 -- Draws the title, the buttons and the message, if any.
@@ -137,7 +162,7 @@ function Scene.draw()
     ui.draw_button(rects.play, "PLAY VS COMPUTER", GREEN)
     ui.draw_button(rects.join, "JOIN A GAME", BLUE)
     ui.draw_button(rects.host, "HOST A GAME", BLUE)
-    ui.draw_button(rects.config, "CREATE SERVER CONFIG", GRAY)
+    ui.draw_button(rects.settings, "SETTINGS", GRAY)
     ui.draw_button(rects.quit, "QUIT", DARK_RED)
 
     love.graphics.setFont(label_font)
@@ -149,6 +174,7 @@ function Scene.draw()
     end
 
     love.graphics.setColor(1, 1, 1)
+    settings_panel.draw()
 end
 
 return Scene

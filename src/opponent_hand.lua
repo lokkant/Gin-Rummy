@@ -8,6 +8,7 @@ require 'card'
 require 'shaders'
 
 local love = require "love"
+local shadows = require "client/shadows"
 
 
 -- Creates an empty hand centred on x.
@@ -129,6 +130,7 @@ function OpponentHand(x, y)
 
             local offset = self:spread_offset(card)
             card.x = card.x + offset
+            shadows.draw(card, true, self.nervousness)
             card:draw(true, self.nervousness)
             card.x = card.x - offset
         end

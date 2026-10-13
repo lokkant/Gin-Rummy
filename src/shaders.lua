@@ -203,6 +203,8 @@ extern number unlit_brightness;
 // lights: up to four elliptical lights {centre x, centre y, level}; x and y are in texture coordinates
 // (0 = left / top edge, 1 = right / bottom edge) and level is 0 (off) to 1 (full). Lua moves and fades them.
 extern vec3 lights[4];
+// spread: scales the size of every light (1 = the normal size, less = smaller lights and a darker rim).
+extern number spread;
 
 vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
 {
@@ -211,7 +213,7 @@ vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
     float lit = 0.0;
     for (int i = 0; i < 4; i++)
     {
-        vec2 p = (texture_coords - lights[i].xy) / vec2(0.85, 0.62);
+        vec2 p = (texture_coords - lights[i].xy) / (vec2(0.85, 0.62) * spread);
         float d = length(p);
         lit = max(lit, (1.0 - smoothstep(0.15, 1.0, d)) * lights[i].z);
     }

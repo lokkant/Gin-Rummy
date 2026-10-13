@@ -18,6 +18,10 @@ Run the program without arguments for the game. More options exist:
 
 ## Controls
 
+- In the horror mode the mouse cursor is a small eye that shuts while you hold a mouse button (SETTINGS
+  can bring the standard arrow back).
+- A card under the cursor grows a little; a card you drag grows more, leans the way you pull it (the faster,
+  the more, up to a limit) and is drawn above everything else.
 - Click a card to pick it: it stays lifted until you click it again (or another card). A click on the discard
   pile then throws the picked card away, and **KNOCK** knocks with it (the number above the button is the
   deadwood you would be left with). You can also drag a card onto the discard pile.
@@ -25,6 +29,9 @@ Run the program without arguments for the game. More options exist:
   `Space` throws the picked card away and `Enter` knocks with it (both do nothing while no card is picked).
   Any change of the hand (drawing, discarding) puts the pick back.
 - The button under KNOCK (and the right mouse button) shows the next of the equally good meld arrangements.
+- **SETTINGS** (start menu and pause menu): fullscreen, the old-television effect, card shadows, sound mode
+  and volumes, and the atmosphere (for now only horror). They are saved in `settings.json` in the save
+  directory and kept between runs; **RESET TO DEFAULTS** puts everything back.
 - In the layoff screen click a card to pick it and click a meld to lay the card on it (or drag it there).
 
 ## Play against the computer
@@ -61,7 +68,7 @@ the numbers to the clients, so the settings of the player who hosts the game cou
 When you host a game the **HOST A GAME** screen lets you set the port, the time each phase of a turn lasts
 (the eye starts to redden, it is fully red, the glass cracks, the round is lost) and whether the horror mode
 is on for both players, or pick a saved settings file (or drop a file onto the window). **ALL SETTINGS...**
-on that screen, or **CREATE SERVER CONFIG** in the start menu, opens a form with every setting of the game;
+on that screen opens a form with every setting of the game;
 SAVE writes it as a Lua file into the `server_configs` folder of the game's save directory, where the host
 screen offers it. A dedicated server can use the same file: `love . --server --port 6789 --config my_server`
 (a name from that folder, or a path to a file). The settings only count on the machine that runs the server;

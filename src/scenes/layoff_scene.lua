@@ -18,8 +18,9 @@ local ui = require "ui"
 local felt = require "client/felt"
 local layout = require "client/layout"
 local sounds = require "client/sounds"
-local eye = require "client/eye"
+local eye = require "client/horror/eye"
 local horror = require "client/horror"
+local shadows = require "client/shadows"
 
 local Scene = {}
 
@@ -37,17 +38,18 @@ local hand = {}
 local hand_meld_of = {}
 
 -- Drag state: the dragged card and where it was grabbed (and where the mouse was pressed, to tell a click
--- from a drag); hovered_card is the hand card lifted by the cursor; selected_card is the hand card picked
--- with a click: it stays lifted and a click on a meld lays it there.
+-- from a drag); hovered_card is the hand card under the cursor (it is enlarged); selected_card is the
+-- hand card picked with a click: it stays lifted and a click on a meld lays it there.
 local dragging_card
+-- The hand card the mouse is held on and has not moved away from yet (a click when released, a drag once
+-- the mouse moves).
+local pressed_card
 local drag_offset_x
 local drag_offset_y
 local drag_press_x
 local drag_press_y
 local hovered_card
 local selected_card
--- A card that was just put back by a click: the cursor does not lift it again until it has been off it.
-local hover_blocked_card
 
 -- A press that ends less than this many pixels from where it began is a click, a longer move is a drag.
 local CLICK_DISTANCE = 6
@@ -80,7 +82,7 @@ local FINISH_COLOR = {0.3, 0.6, 0.3, 1}
 local finish_button
 local group_gap = MAX_GROUP_GAP
 
--- The eye (see client/eye.lua): awake while the defender can still move cards.
+-- The eye (see client/horror/eye.lua): awake while the defender can still move cards.
 local eye_state
 
 local title_font
@@ -199,8 +201,8 @@ local function compute_layout()
 
         for i, card in ipairs(hand) do
             local target_y = hand_y
-            -- The hovered and the selected card are lifted by a sixth of its height.
-            if card == hovered_card or card == selected_card then
+            -- The selected card is lifted by a sixth of its height.
+            if card == selected_card then
                 target_y = target_y - card:get_height() / 6
             end
 
@@ -245,9 +247,9 @@ local function find_meld_at(x, y)
 end
 
 -- Returns the hand card under (x, y), or nil. Like PlayerHand:get_card_at it tests the REST position
--- (rest_y), not the lifted one, so the lifted card does not flicker; `current` is the card that is hovered
--- now and `selected` the picked one: both also own the strip they were lifted over.
-local function get_hand_card_at(x, y, current, selected)
+-- (rest_y), not the lifted one, so the lifted card does not flicker; `selected` is the picked card, which
+-- also owns the strip it was lifted over.
+local function get_hand_card_at(x, y, selected)
     for i = #hand, 1, -1 do
         local card = hand[i]
         if card.target_x and card.rest_y and
@@ -257,13 +259,11 @@ local function get_hand_card_at(x, y, current, selected)
         end
     end
 
-    for _, lifted in ipairs({current or false, selected or false}) do
-        if lifted and lifted.target_x and lifted.rest_y then
-            local lift = lifted:get_height() / 6
-            if x >= lifted.target_x and x <= lifted.target_x + lifted:get_width() and
-               y >= lifted.rest_y - lift and y < lifted.rest_y then
-                return lifted
-            end
+    if selected and selected.target_x and selected.rest_y then
+        local lift = selected:get_height() / 6
+        if x >= selected.target_x and x <= selected.target_x + selected:get_width() and
+           y >= selected.rest_y - lift and y < selected.rest_y then
+            return selected
         end
     end
 
@@ -286,6 +286,9 @@ local function move_card_to_meld(card, meld_index)
     table.insert(meld.cards, card)
     sort_cards(meld.cards)
     arrange_hand()
+
+    -- no longer in the hand: the lift above its place there means nothing now
+    card.rest_y = nil
 
     -- any change of the hand puts the pick back
     selected_card = nil
@@ -341,9 +344,9 @@ function Scene.load(info, is_correction)
     arrange_hand()
 
     dragging_card = nil
+    pressed_card = nil
     hovered_card = nil
     selected_card = nil
-    hover_blocked_card = nil
     is_submitted = false
     is_left = false
 
@@ -391,13 +394,14 @@ function Scene.mousepressed(x, y, button)
     if ui.point_in_rect(x, y, finish_button) then
         is_submitted = true
         dragging_card = nil
+        pressed_card = nil
         network.send({type = "finish_layoff"})
         return
     end
 
-    local is_on_hand = get_hand_card_at(x, y, hovered_card, selected_card) ~= nil
+    local is_on_hand = get_hand_card_at(x, y, selected_card) ~= nil
 
-    if selected_card ~= nil and dragging_card == nil and not is_on_hand then
+    if selected_card ~= nil and dragging_card == nil and pressed_card == nil and not is_on_hand then
         local meld_index = find_meld_at(x, y)
 
         if meld_index ~= nil then
@@ -407,11 +411,11 @@ function Scene.mousepressed(x, y, button)
         end
     end
 
-    if dragging_card == nil then
+    if dragging_card == nil and pressed_card == nil then
         for i = #hand, 1, -1 do
             local card = hand[i]
             if card:mousepressed(x, y) then
-                dragging_card = card
+                pressed_card = card
                 drag_press_x, drag_press_y = x, y
                 local cx, cy = card:get_position()
                 drag_offset_x = x - cx
@@ -423,22 +427,24 @@ function Scene.mousepressed(x, y, button)
 end
 
 -- Releasing the button: a press that did not move is a click, which picks the card (or puts the pick back
--- when it was picked already). Dropping a dragged card on a meld that it extends into a valid set or run
--- lays it there at once and tells the server (layoff_card); otherwise it slides back to the hand. A meld
--- that grew can be extended further by later cards.
+-- when it was picked already) without the card ever being treated as dragged. Dropping a dragged card on a
+-- meld that it extends into a valid set or run lays it there at once and tells the server (layoff_card);
+-- otherwise it slides back to the hand. A meld that grew can be extended further by later cards.
 function Scene.mousereleased(x, y, button)
-    if button ~= 1 or dragging_card == nil then return end
+    if button ~= 1 then return end
 
-    local card = dragging_card
+    local card = dragging_card or pressed_card
+    if card == nil then return end
+
+    local is_click = dragging_card == nil and
+        math.sqrt((x - drag_press_x) ^ 2 + (y - drag_press_y) ^ 2) < CLICK_DISTANCE
     dragging_card = nil
+    pressed_card = nil
 
-    if math.sqrt((x - drag_press_x) ^ 2 + (y - drag_press_y) ^ 2) < CLICK_DISTANCE then
-        if selected_card == card then
-            selected_card = nil
-            hover_blocked_card = card
-        else
-            selected_card = card
-        end
+    if is_click then
+        selected_card = selected_card ~= card and card or nil
+        -- the cursor is still on the card: it stays enlarged through the click
+        hovered_card = card
     else
         local meld_index = find_meld_at(x, y)
         if meld_index ~= nil then try_lay_off(card, meld_index) end
@@ -447,8 +453,15 @@ function Scene.mousereleased(x, y, button)
     compute_layout()
 end
 
--- The dragged card follows the cursor, keeping the grab offset.
+-- A press on a hand card turns into a drag once the mouse has moved CLICK_DISTANCE away; the dragged card
+-- follows the cursor, keeping the grab offset.
 function Scene.mousemoved(x, y)
+    if pressed_card ~= nil and
+       math.sqrt((x - drag_press_x) ^ 2 + (y - drag_press_y) ^ 2) >= CLICK_DISTANCE then
+        dragging_card = pressed_card
+        pressed_card = nil
+    end
+
     if dragging_card then
         dragging_card:set_position(x - drag_offset_x, y - drag_offset_y)
     end
@@ -462,15 +475,7 @@ function Scene.update(dt)
 
     if dragging_card == nil and role == "defender" and not is_submitted then
         local mx, my = love.mouse.getPosition()
-        local candidate = get_hand_card_at(mx, my, hovered_card, selected_card)
-
-        if candidate ~= nil and candidate == hover_blocked_card then
-            candidate = nil
-        else
-            hover_blocked_card = nil
-        end
-
-        hovered_card = candidate
+        hovered_card = get_hand_card_at(mx, my, selected_card)
     else
         hovered_card = nil
     end
@@ -483,9 +488,14 @@ function Scene.update(dt)
                eye_center.y, eye.get_pixel_size())
 
     each_card(function(card)
-        if card ~= dragging_card then
-            card:move_to(dt, layout.CARD_SPEED, card.target_x, card.target_y)
-        end
+        card:animate_zoom(dt, card == hovered_card, card == dragging_card)
+        card:animate_tilt(dt, card == dragging_card)
+
+        card:move_in_hand(dt, layout.get_card_speed(), layout.get_card_return_speed(), card.target_x,
+                          card.target_y, card == dragging_card)
+
+        -- the height above its place in the hand gives the shadow its distance
+        card.lift = (card ~= dragging_card and card.rest_y) and math.max(0, card.rest_y - card.y) or 0
     end)
 
     network.poll()
@@ -531,6 +541,9 @@ end
 -- plain shimmer; the hovered and the dragged card get their shine on top, and every card sways like on the
 -- table (nervousness). Leaves the shader set (the callers reset it).
 local function draw_card(card, meld_index, nervousness)
+    -- the shadow goes first: it falls on the table and on the cards drawn before this one
+    shadows.draw(card, true, nervousness)
+
     local time = love.timer.getTime()
     local is_special = card == hovered_card or card == dragging_card or card == selected_card
 
@@ -565,12 +578,10 @@ local function draw_group(group, meld_index, nervousness)
 end
 
 -- Draws the table (both hands are open, so both are lit), the eye, the title, then the cards in the order of
--- the table: the knocker's melds and leftovers, the hand from left to right (the dragged card is drawn in its
--- place in that order: over the cards to its left and over the opponent's cards, under the cards to its
--- right, like in the hand on the table) and the cards that are still flying; the FINISH button for the
--- defender comes on top.
+-- the table: the knocker's melds and leftovers, the hand from left to right and the cards that are still
+-- flying; the FINISH button for the defender comes next and the dragged card is drawn last, above everything.
 function Scene.draw()
-    felt.draw(felt.OPEN_LIGHTS)
+    felt.draw(felt.OPEN_LIGHTS, felt.OPEN_SPREAD)
 
     local eye_center = layout.get_eye_center(love.graphics.getWidth(), love.graphics.getHeight())
     eye.draw(eye_state, eye_center.x, eye_center.y, eye.get_pixel_size())
@@ -595,7 +606,7 @@ function Scene.draw()
     end
     draw_group(leftovers, nil, nervousness)
     for _, card in ipairs(hand) do
-        if card == dragging_card or (card.x == card.target_x and card.y == card.target_y) then
+        if card ~= dragging_card and card.x == card.target_x and card.y == card.target_y then
             draw_card(card, hand_meld_of[card], nervousness)
         end
     end
@@ -612,6 +623,12 @@ function Scene.draw()
     if role == "defender" and not is_submitted then
         love.graphics.setFont(label_font)
         ui.draw_button(finish_button, "FINISH", FINISH_COLOR)
+    end
+
+    -- The dragged card is above everything.
+    if dragging_card ~= nil then
+        draw_card(dragging_card, hand_meld_of[dragging_card], nervousness)
+        love.graphics.setShader()
     end
 
     love.graphics.setColor(1, 1, 1, 1)
