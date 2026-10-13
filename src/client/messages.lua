@@ -99,6 +99,8 @@ local function repair_hand(state, names)
 
     state.dragging_card = nil
     state.hovered_card = nil
+    state.selected_card = nil
+    state.hover_blocked_card = nil
     state.player_hand:reset()
 
     for _, name in ipairs(names) do

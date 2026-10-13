@@ -1,18 +1,80 @@
--- Mouse handling of the game scene while playing: taking cards from the stock or the discard pile, dragging
--- cards inside the hand, discarding by dropping onto the discard pile, cycling meld arrangements and
--- pressing KNOCK. Moves are applied optimistically: the client updates its own view and tells the server at
--- the same time (only a stock draw waits for the server's card). Overlays get the clicks first
+-- Mouse handling of the game scene while playing: taking cards from the stock or the discard pile, picking a
+-- card with a click (state.selected_card: it stays lifted until it is clicked again or another card is
+-- picked), discarding by dropping a card onto the discard pile or by clicking the pile while a card is
+-- picked, cycling meld arrangements (the button under KNOCK and the right mouse button) and pressing KNOCK
+-- (it throws the picked card away). The keyboard does the same: 1-9 and 0 pick the first ten cards of the
+-- hand, - the eleventh, Space throws the picked card away and Enter knocks with it. Any change of the hand
+-- puts the pick back. Moves are applied optimistically: the client updates its own view and tells the
+-- server at the same time (only a stock draw waits for the server's card). Overlays get the clicks first
 -- (game_client.lua).
 
 local network = require "network"
 local ui = require "ui"
+local layout = require "client/layout"
 local knock = require "client/knock"
 local sounds = require "client/sounds"
 
 local input = {}
 
--- Left button: KNOCK button, stock, discard pile or the start of a card drag. Right button: next best meld
--- arrangement. A hand of 10 cards means "draw first", 11 cards means "discard (or knock) now".
+-- A press on a card that ends less than this many pixels from where it began is a click (it picks the
+-- card); a longer move is a drag.
+local CLICK_DISTANCE = 6
+
+-- The hand position (1 = leftmost card) that each key picks: 1-9 and 0 for cards 1-10, minus for the
+-- eleventh (the card that is in the hand between drawing and discarding), and the number pad twins.
+local SLOT_OF_KEY = {["-"] = 11, ["kp-"] = 11}
+for slot = 1, 10 do
+    local digit = tostring(slot % 10)
+    SLOT_OF_KEY[digit] = slot
+    SLOT_OF_KEY["kp" .. digit] = slot
+end
+
+-- Picks `card`, or puts the pick back when it is the picked card already. The pick is tied to the current
+-- revision of the hand (see update_hover). A card put back stays down until the cursor has left it, so it
+-- does not jump up again under the cursor (state.hover_blocked_card).
+local function toggle_selection(state, card)
+    if state.selected_card == card then
+        state.selected_card = nil
+        state.hover_blocked_card = card
+    else
+        state.selected_card = card
+        state.selected_revision = state.player_hand.revision
+    end
+end
+
+-- Throws `card` onto the discard pile if the rules allow it now: our move, 11 cards, not the card that was
+-- just taken from the pile. Tells the server, takes the card out of the hand and ends our turn; the card
+-- then flies to the pile from where it lies (a blocking flight tagged "discard_pile", so later server
+-- messages and a draw from the pile wait for it) and the sound plays when it lands.
+-- Returns true when it was thrown.
+local function try_discard(state, card)
+    if card == state.taken_from_discard or not state.is_my_turn or #state.player_hand.cards ~= 11 then
+        return false
+    end
+
+    network.send({type = "put_card_to_discard_pile", card = card.rank .. "_" .. card.suit})
+
+    state.player_hand:remove_card(card.rank, card.suit)
+    state.animations:move_card(card, function()
+        return state.discard_pile:get_position()
+    end, layout.CARD_SPEED, {
+        tag = "discard_pile",
+        blocking = true,
+        on_finish = function()
+            state.discard_pile:add_card(card)
+            sounds.play_card(1)
+        end
+    })
+
+    state.is_my_turn = false
+    if state.selected_card == card then state.selected_card = nil end
+
+    return true
+end
+
+-- Left button: KNOCK button, the meld arrangement button, stock, discard pile or the start of a card drag
+-- (a drag that does not move is a click that picks the card, see mousereleased). Right button: next best
+-- meld arrangement. A hand of 10 cards means "draw first", 11 cards means "discard (or knock) now".
 function input.mousepressed(state, x, y, button)
     local hand = state.player_hand
 
@@ -25,6 +87,11 @@ function input.mousepressed(state, x, y, button)
         if not knock.try_send(state) then
             sounds.play_failure()
         end
+        return
+    end
+
+    if ui.point_in_rect(x, y, state.layout.arrange_button) then
+        hand:increase_index_of_combination()
         return
     end
 
@@ -43,7 +110,10 @@ function input.mousepressed(state, x, y, button)
     -- stock draw is pending: the server would refuse the second card, but the stock card still arrives and
     -- the hand would end up with 12 cards)
     elseif state.discard_pile:mousepressed(x, y) then
-        if not (state.is_my_turn and #hand.cards == 10) or state.draw_requested or
+        -- with a card picked and 11 cards in the hand the pile is where the picked card goes
+        if #hand.cards == 11 and state.selected_card ~= nil then
+            if not try_discard(state, state.selected_card) then sounds.play_failure() end
+        elseif not (state.is_my_turn and #hand.cards == 10) or state.draw_requested or
            state.animations:is_active("discard_pile") then
             sounds.play_failure()
         else
@@ -67,6 +137,7 @@ function input.mousepressed(state, x, y, button)
             if card:mousepressed(x, y) then
                 local card_x, card_y = card:get_position()
                 state.dragging_card = card
+                state.drag_press_x, state.drag_press_y = x, y
                 state.drag_offset_x = x - card_x
                 state.drag_offset_y = y - card_y
                 break
@@ -75,26 +146,28 @@ function input.mousepressed(state, x, y, button)
     end
 end
 
--- Dropping a dragged card on the discard pile discards it. That needs our turn, 11 cards and a card other
--- than the one just taken from the pile (the server refuses it too). The local view is updated at once and
--- our turn is marked finished. Releasing the left button always ends the drag.
+-- Releasing the left button ends the drag. A press that did not move (see CLICK_DISTANCE) is a click: it
+-- picks the card (state.selected_card), or puts the pick back when the card was already picked. A real drag
+-- that ends on the discard pile discards the card (see try_discard; any other drop there is an invalid move:
+-- not our turn, nothing drawn yet, the card just taken from the pile).
 function input.mousereleased(state, x, y, button)
     local card = state.dragging_card
 
-    -- A card dropped on the discard pile is discarded (the card just taken from the pile can't go straight
-    -- back); any other drop there is an invalid move (not our turn, nothing drawn yet, the taken card).
-    if card ~= nil and state.discard_pile:mousepressed(x, y) then
-        if card ~= state.taken_from_discard and state.is_my_turn and #state.player_hand.cards == 11 then
-            network.send({type = "put_card_to_discard_pile", card = card.rank .. "_" .. card.suit})
-
-            state.discard_pile:add_card(card)
-            state.player_hand:remove_card(card.rank, card.suit)
-            sounds.play_card(1)
-
-            state.is_my_turn = false
-        else
-            sounds.play_failure()
+    if card ~= nil and button == 1 then
+        local moved = math.huge
+        if state.drag_press_x ~= nil then
+            moved = math.sqrt((x - state.drag_press_x) ^ 2 + (y - state.drag_press_y) ^ 2)
         end
+
+        if moved < CLICK_DISTANCE then
+            toggle_selection(state, card)
+            state.dragging_card = nil
+            return
+        end
+    end
+
+    if card ~= nil and state.discard_pile:mousepressed(x, y) then
+        if not try_discard(state, card) then sounds.play_failure() end
     end
 
     if button == 1 then state.dragging_card = nil end
@@ -107,13 +180,51 @@ function input.mousemoved(state, x, y)
     end
 end
 
--- (mx, my) is the cursor. The card under it is lifted; a dragged card has no hover
+-- Keyboard: a digit key or minus picks that card of the hand (or puts it back), Space throws the picked
+-- card onto the discard pile and Enter knocks with it. Space and Enter do nothing while no card is picked;
+-- a refused throw or knock gets the soft "no" sound like the same move with the mouse. Ignored while a card
+-- is being dragged.
+function input.keypressed(state, key)
+    if state.dragging_card ~= nil then return end
+
+    local slot = SLOT_OF_KEY[key]
+
+    if slot ~= nil then
+        local card = state.player_hand.cards[slot]
+        if card ~= nil then toggle_selection(state, card) end
+    elseif state.selected_card ~= nil then
+        if key == "space" then
+            if not try_discard(state, state.selected_card) then sounds.play_failure() end
+        elseif key == "return" or key == "kpenter" then
+            if not knock.try_send(state) then sounds.play_failure() end
+        end
+    end
+end
+
+-- (mx, my) is the cursor. The card under it is lifted; a dragged card has no hover. The pick is forgotten
+-- as soon as the hand changed in any way (a card drawn or thrown, the round ended, the hand was repaired).
+-- A card that was just put back is not lifted by the cursor again until the cursor has been off it.
 function input.update_hover(state, mx, my)
+    local hand = state.player_hand
+
+    if state.selected_card ~= nil and state.selected_revision ~= hand.revision then
+        state.selected_card = nil
+    end
+
     if state.dragging_card then
         state.hovered_card = nil
-    else
-        state.hovered_card = state.player_hand:get_card_at(mx, my, state.hovered_card)
+        return
     end
+
+    local candidate = hand:get_card_at(mx, my, state.hovered_card, state.selected_card)
+
+    if candidate ~= nil and candidate == state.hover_blocked_card then
+        candidate = nil
+    else
+        state.hover_blocked_card = nil
+    end
+
+    state.hovered_card = candidate
 end
 
 return input

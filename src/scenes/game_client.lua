@@ -51,6 +51,10 @@ end
 --   rematch_response_sent, opponent_left   state of the rematch question
 --   dragging_card, drag_offset_x/y  the card being dragged and where it was grabbed
 --   hovered_card                    the hand card lifted by the cursor
+--   selected_card                   the hand card picked with a click: it stays lifted and is what a click
+--                                   on the discard pile or on KNOCK throws away; it is forgotten when the
+--                                   hand changes (selected_revision: the hand's revision when it was picked)
+--   hover_blocked_card              a card that was just put back: the cursor does not lift it until it left
 --   taken_from_discard              card taken from the discard pile this turn (can't be thrown back)
 --   draw_requested                  a stock draw was sent and its answer is pending
 --   waiting_for_layoff              the layoff scene is about to run (or runs): the network messages that
@@ -84,6 +88,9 @@ local function new_state(address, options)
         drag_offset_x = 0,
         drag_offset_y = 0,
         hovered_card = nil,
+        selected_card = nil,
+        selected_revision = 0,
+        hover_blocked_card = nil,
         taken_from_discard = nil,
         draw_requested = false,
         waiting_for_layoff = false,
@@ -161,13 +168,18 @@ function Scene.mousemoved(x, y)
 end
 
 -- ESC toggles the pause menu (not after the game is over); pausing drops a card that is being dragged.
+-- Other keys are the keyboard controls of the table (see input.keypressed) unless an overlay covers it.
 function Scene.keypressed(key)
-    if key == "escape" and not state.is_game_over then
-        state.is_paused = not state.is_paused
+    if key == "escape" then
+        if not state.is_game_over then
+            state.is_paused = not state.is_paused
 
-        if state.is_paused then
-            state.dragging_card = nil
+            if state.is_paused then
+                state.dragging_card = nil
+            end
         end
+    elseif not overlays.covers_table(state) then
+        input.keypressed(state, key)
     end
 end
 
@@ -187,7 +199,8 @@ function Scene.update(dt)
         mx, my = -1, -1
     end
 
-    state.player_hand:update(dt, layout.CARD_SPEED, state.dragging_card, state.hovered_card)
+    state.player_hand:update(dt, layout.CARD_SPEED, state.dragging_card, state.hovered_card,
+                             state.selected_card)
     state.opponent_hand:update(dt, layout.CARD_SPEED, state.dragging_card, state.hovered_card)
     state.deck:update(dt, mx, my)
     state.discard_pile:update(dt, mx, my)
@@ -212,11 +225,12 @@ function Scene.draw()
     state.discard_pile:draw()
     hud.draw_eye(state)
 
-    state.player_hand:draw(state.dragging_card, state.hovered_card)
+    state.player_hand:draw(state.dragging_card, state.hovered_card, state.selected_card)
     state.animations:draw()
     state.opponent_hand:draw()
 
     hud.draw_knock_button(state)
+    hud.draw_arrange_button(state)
     hud.draw_scores(state)
     hud.draw_cracks(state)
 

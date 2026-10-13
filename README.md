@@ -16,6 +16,17 @@ Run the program without arguments for the game. More options exist:
   (medium by default), so one player can connect and play against it. The computer player lives in
   `src/ai/` (see `CLAUDE.md`).
 
+## Controls
+
+- Click a card to pick it: it stays lifted until you click it again (or another card). A click on the discard
+  pile then throws the picked card away, and **KNOCK** knocks with it (the number above the button is the
+  deadwood you would be left with). You can also drag a card onto the discard pile.
+- The keyboard does the same: `1`-`9` and `0` pick the first ten cards of your hand, `-` the eleventh,
+  `Space` throws the picked card away and `Enter` knocks with it (both do nothing while no card is picked).
+  Any change of the hand (drawing, discarding) puts the pick back.
+- The button under KNOCK (and the right mouse button) shows the next of the equally good meld arrangements.
+- In the layoff screen click a card to pick it and click a meld to lay the card on it (or drag it there).
+
 ## Play against the computer
 
 **PLAY VS COMPUTER** in the start menu starts a game against the computer at once (the server listens on this

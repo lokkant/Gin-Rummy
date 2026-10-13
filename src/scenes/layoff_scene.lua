@@ -36,12 +36,21 @@ local leftovers = {cards = {}}
 local hand = {}
 local hand_meld_of = {}
 
--- Drag state: the dragged card and where it was grabbed; hovered_card is the hand card lifted by the
--- cursor.
+-- Drag state: the dragged card and where it was grabbed (and where the mouse was pressed, to tell a click
+-- from a drag); hovered_card is the hand card lifted by the cursor; selected_card is the hand card picked
+-- with a click: it stays lifted and a click on a meld lays it there.
 local dragging_card
 local drag_offset_x
 local drag_offset_y
+local drag_press_x
+local drag_press_y
 local hovered_card
+local selected_card
+-- A card that was just put back by a click: the cursor does not lift it again until it has been off it.
+local hover_blocked_card
+
+-- A press that ends less than this many pixels from where it began is a click, a longer move is a drag.
+local CLICK_DISTANCE = 6
 
 -- The defender pressed FINISH: nothing can be moved any more while the score is counted.
 local is_submitted = false
@@ -190,8 +199,8 @@ local function compute_layout()
 
         for i, card in ipairs(hand) do
             local target_y = hand_y
-            -- The hovered card is lifted by a sixth of its height.
-            if card == hovered_card then
+            -- The hovered and the selected card are lifted by a sixth of its height.
+            if card == hovered_card or card == selected_card then
                 target_y = target_y - card:get_height() / 6
             end
 
@@ -237,8 +246,8 @@ end
 
 -- Returns the hand card under (x, y), or nil. Like PlayerHand:get_card_at it tests the REST position
 -- (rest_y), not the lifted one, so the lifted card does not flicker; `current` is the card that is hovered
--- now and also owns the strip it was lifted over.
-local function get_hand_card_at(x, y, current)
+-- now and `selected` the picked one: both also own the strip they were lifted over.
+local function get_hand_card_at(x, y, current, selected)
     for i = #hand, 1, -1 do
         local card = hand[i]
         if card.target_x and card.rest_y and
@@ -248,11 +257,13 @@ local function get_hand_card_at(x, y, current)
         end
     end
 
-    if current and current.target_x and current.rest_y then
-        local lift = current:get_height() / 6
-        if x >= current.target_x and x <= current.target_x + current:get_width() and
-           y >= current.rest_y - lift and y < current.rest_y then
-            return current
+    for _, lifted in ipairs({current or false, selected or false}) do
+        if lifted and lifted.target_x and lifted.rest_y then
+            local lift = lifted:get_height() / 6
+            if x >= lifted.target_x and x <= lifted.target_x + lifted:get_width() and
+               y >= lifted.rest_y - lift and y < lifted.rest_y then
+                return lifted
+            end
         end
     end
 
@@ -275,6 +286,9 @@ local function move_card_to_meld(card, meld_index)
     table.insert(meld.cards, card)
     sort_cards(meld.cards)
     arrange_hand()
+
+    -- any change of the hand puts the pick back
+    selected_card = nil
     return true
 end
 
@@ -328,6 +342,8 @@ function Scene.load(info, is_correction)
 
     dragging_card = nil
     hovered_card = nil
+    selected_card = nil
+    hover_blocked_card = nil
     is_submitted = false
     is_left = false
 
@@ -345,8 +361,22 @@ function Scene.resize()
     compute_layout()
 end
 
--- Left button (defender only): FINISH, or the start of dragging a hand card (the topmost one under the
--- cursor).
+-- Lays `card` onto meld `meld_index` if it extends that meld into a valid set or run: tells the server
+-- (layoff_card) and moves the card there. Returns true when it was laid; otherwise the soft "no" sound plays.
+local function try_lay_off(card, meld_index)
+    if not can_extend_meld(card, melds[meld_index].cards) then
+        sounds.play_failure()
+        return false
+    end
+
+    network.send({type = "layoff_card", card = card.rank .. "_" .. card.suit, meld_index = meld_index})
+    move_card_to_meld(card, meld_index)
+    return true
+end
+
+-- Left button (defender only): FINISH, a click on a meld while a card is picked (lays that card there), or
+-- the start of dragging a hand card (the topmost one under the cursor; if it does not move it is a click
+-- that picks the card, see mousereleased).
 function Scene.mousepressed(x, y, button)
     if button ~= 1 or is_submitted or is_left then return end
 
@@ -365,11 +395,24 @@ function Scene.mousepressed(x, y, button)
         return
     end
 
+    local is_on_hand = get_hand_card_at(x, y, hovered_card, selected_card) ~= nil
+
+    if selected_card ~= nil and dragging_card == nil and not is_on_hand then
+        local meld_index = find_meld_at(x, y)
+
+        if meld_index ~= nil then
+            try_lay_off(selected_card, meld_index)
+            compute_layout()
+            return
+        end
+    end
+
     if dragging_card == nil then
         for i = #hand, 1, -1 do
             local card = hand[i]
             if card:mousepressed(x, y) then
                 dragging_card = card
+                drag_press_x, drag_press_y = x, y
                 local cx, cy = card:get_position()
                 drag_offset_x = x - cx
                 drag_offset_y = y - cy
@@ -379,24 +422,28 @@ function Scene.mousepressed(x, y, button)
     end
 end
 
--- Dropping: if the card is released over a meld that it extends into a valid set or run, it joins that
--- meld at once and the server is told (layoff_card). Otherwise it slides back to the hand. A meld that grew
--- can be extended further by later cards.
+-- Releasing the button: a press that did not move is a click, which picks the card (or puts the pick back
+-- when it was picked already). Dropping a dragged card on a meld that it extends into a valid set or run
+-- lays it there at once and tells the server (layoff_card); otherwise it slides back to the hand. A meld
+-- that grew can be extended further by later cards.
 function Scene.mousereleased(x, y, button)
     if button ~= 1 or dragging_card == nil then return end
 
     local card = dragging_card
-    local meld_index = find_meld_at(x, y)
+    dragging_card = nil
 
-    if meld_index ~= nil and can_extend_meld(card, melds[meld_index].cards) then
-        network.send({type = "layoff_card", card = card.rank .. "_" .. card.suit, meld_index = meld_index})
-        move_card_to_meld(card, meld_index)
-    elseif meld_index ~= nil then
-        -- dropped on a meld that the card does not fit
-        sounds.play_failure()
+    if math.sqrt((x - drag_press_x) ^ 2 + (y - drag_press_y) ^ 2) < CLICK_DISTANCE then
+        if selected_card == card then
+            selected_card = nil
+            hover_blocked_card = card
+        else
+            selected_card = card
+        end
+    else
+        local meld_index = find_meld_at(x, y)
+        if meld_index ~= nil then try_lay_off(card, meld_index) end
     end
 
-    dragging_card = nil
     compute_layout()
 end
 
@@ -415,7 +462,15 @@ function Scene.update(dt)
 
     if dragging_card == nil and role == "defender" and not is_submitted then
         local mx, my = love.mouse.getPosition()
-        hovered_card = get_hand_card_at(mx, my, hovered_card)
+        local candidate = get_hand_card_at(mx, my, hovered_card, selected_card)
+
+        if candidate ~= nil and candidate == hover_blocked_card then
+            candidate = nil
+        else
+            hover_blocked_card = nil
+        end
+
+        hovered_card = candidate
     else
         hovered_card = nil
     end
@@ -477,7 +532,7 @@ end
 -- table (nervousness). Leaves the shader set (the callers reset it).
 local function draw_card(card, meld_index, nervousness)
     local time = love.timer.getTime()
-    local is_special = card == hovered_card or card == dragging_card
+    local is_special = card == hovered_card or card == dragging_card or card == selected_card
 
     if meld_index then
         local shader = is_special and highlight_hovered_card_shader or highlight_card_shader
@@ -487,7 +542,7 @@ local function draw_card(card, meld_index, nervousness)
     elseif card == dragging_card then
         love.graphics.setShader(dragging_card_shader)
         dragging_card_shader:send("time", time)
-    elseif card == hovered_card then
+    elseif card == hovered_card or card == selected_card then
         love.graphics.setShader(hovered_card_shader)
         hovered_card_shader:send("time", time)
     else

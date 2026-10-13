@@ -13,7 +13,9 @@ local love = require "love"
 -- Creates an empty hand centred on x with the top of its cards at y.
 function PlayerHand(x, y)
     -- best_combinations: all meld arrangements with the lowest deadwood ({{}} = one arrangement without
-    -- melds); index_of_combination: the one shown; score: that lowest deadwood of the whole hand.
+    -- melds); index_of_combination: the one shown; score: that lowest deadwood of the whole hand;
+    -- revision: grows by one whenever the set of cards changes (not when only the shown arrangement does),
+    -- so that a caller can tell that the hand was updated since it last looked.
     local self = {}
     self.x = x
     self.y = y
@@ -23,6 +25,7 @@ function PlayerHand(x, y)
     self.best_combinations = {{}}
     self.index_of_combination = 1
     self.score = 0
+    self.revision = 0
 
 
     -- Returns the resting top-left position (x, y) of card number i. Cards overlap, each taking 2/3 of its
@@ -45,8 +48,10 @@ function PlayerHand(x, y)
 
     -- Returns the card under the point (x, y), or nil. Hit testing uses the REST positions, not the
     -- animated ones: a hovered card is lifted away from the cursor, and testing its moving position would
-    -- make it flicker between hovered and not hovered. `hovered_card` is the currently lifted card.
-    function self:get_card_at(x, y, hovered_card)
+    -- make it flicker between hovered and not hovered. `hovered_card` is the card lifted by the cursor and
+    -- `selected_card` the one the player picked with a click (it stays lifted); both own the strip they were
+    -- lifted over.
+    function self:get_card_at(x, y, hovered_card, selected_card)
         -- Later cards are drawn on top, so test from the last to the first.
         for i = #self.cards, 1, -1 do
             local card = self.cards[i]
@@ -57,11 +62,11 @@ function PlayerHand(x, y)
             end
         end
 
-        -- The lifted card also owns the strip it was lifted over (between its raised top and its rest top),
-        -- so the cursor can stay in that strip without losing the hover.
-        if hovered_card ~= nil then
+        -- A lifted card also owns the strip it was lifted over (between its raised top and its rest top), so
+        -- the cursor can stay in that strip without losing the hover.
+        if hovered_card ~= nil or selected_card ~= nil then
             for i, card in ipairs(self.cards) do
-                if card == hovered_card then
+                if card == hovered_card or card == selected_card then
                     local rx, ry = self:get_rest_position(i)
                     local lift = card:get_height() / 6
                     if x >= rx and x <= rx + card:get_width() and y >= ry - lift and y < ry then
@@ -75,14 +80,14 @@ function PlayerHand(x, y)
     end
 
 
-    -- Moves the cards towards their rest positions at `speed` pixels per second. The hovered card is raised
-    -- by a sixth of its height; the dragged card follows the mouse and is skipped.
-    function self:update(dt, speed, dragging_card, hovered_card)
+    -- Moves the cards towards their rest positions at `speed` pixels per second. The hovered and the selected
+    -- card are raised by a sixth of its height; the dragged card follows the mouse and is skipped.
+    function self:update(dt, speed, dragging_card, hovered_card, selected_card)
         for i, card in ipairs(self.cards) do
             if card ~= dragging_card then
                 local target_x, target_y = self:get_rest_position(i)
 
-                if card == hovered_card then
+                if card == hovered_card or card == selected_card then
                     target_y = target_y - card:get_height() / 6
                 end
 
@@ -192,6 +197,20 @@ function PlayerHand(x, y)
     end
 
 
+    -- Returns what a knock that throws `card` away would leave: (deadwood, melds) of the other cards melded
+    -- as well as possible, the melds as lists of Card objects. Slow (a full meld search), so callers keep the
+    -- answer until the hand changes. Expects 11 cards.
+    function self:get_knock_with(card)
+        local rest = {}
+        for _, other in ipairs(self.cards) do
+            if other ~= card then table.insert(rest, other) end
+        end
+
+        local arrangements, deadwood = best_combinations(rest)
+        return deadwood, arrangements[1]
+    end
+
+
     -- Empties the hand (new round).
     function self:reset()
         self.cards = {}
@@ -224,7 +243,12 @@ function PlayerHand(x, y)
     -- the rest with the plain noise shader (hovered / dragged ones again with the shine variants).
     -- update_card_order puts melded cards first, so the first count - 1 cards of self.cards are the melded
     -- ones and the loop for the rest starts at index `count`. The previous shader is restored at the end.
-    function self:draw(dragging_card, hovered_card)
+    function self:draw(dragging_card, hovered_card, selected_card)
+        -- the hovered and the selected card are drawn with the shine
+        local function is_lifted(card)
+            return card == hovered_card or card == selected_card
+        end
+
         local currentShader = love.graphics.getShader()
         love.graphics.setShader(highlight_card_shader)
         highlight_card_shader:send("time", love.timer.getTime())
@@ -234,7 +258,7 @@ function PlayerHand(x, y)
 
         for i, combination in ipairs(self.best_combinations[self.index_of_combination]) do
             for _, card in ipairs(combination) do
-                if card ~= hovered_card and card ~= dragging_card then
+                if not is_lifted(card) and card ~= dragging_card then
                     highlight_card_shader:send("highlight_color", colors[i])
                     card:draw(true, self.nervousness)
                 else
@@ -255,9 +279,9 @@ function PlayerHand(x, y)
 
         for ind = count, #self.cards do
             local card = self.cards[ind]
-            if card ~= hovered_card and card ~= dragging_card then
+            if not is_lifted(card) and card ~= dragging_card then
                 card:draw(true, self.nervousness)
-            elseif card == hovered_card then
+            elseif is_lifted(card) then
                 love.graphics.setShader(hovered_card_shader)
                 hovered_card_shader:send("time", love.timer.getTime())
 
@@ -282,6 +306,7 @@ function PlayerHand(x, y)
     -- lowest deadwood (self.score), then reorders the cards for display. The result names hide the global
     -- function only after the call has been evaluated, so calling best_combinations here is safe.
     function self:update_best_combinations()
+        self.revision = self.revision + 1
         table.sort(self.cards, function (a, b) return a:is_lesser_than(b) end)
 
         local best_combinations, best_score = best_combinations(self.cards)

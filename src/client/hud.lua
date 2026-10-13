@@ -31,6 +31,9 @@ local LIGHT_SPEED = 6
 -- RGBA of the KNOCK button when a knock is possible / impossible.
 local KNOCK_AVAILABLE_COLOR = {0.8, 0.2, 0.2, 1}
 local KNOCK_UNAVAILABLE_COLOR = {0.4, 0.4, 0.4, 0.6}
+-- RGBA of the meld arrangement button when there are several arrangements / only one.
+local ARRANGE_AVAILABLE_COLOR = {0.25, 0.4, 0.65, 1}
+local ARRANGE_UNAVAILABLE_COLOR = {0.4, 0.4, 0.4, 0.6}
 
 -- Shared resources, created once by hud.load.
 local fonts
@@ -175,7 +178,8 @@ function hud.update(state, dt)
 
     local center = state.layout.eye_center
     local mouse_x, mouse_y = love.mouse.getPosition()
-    eye.update(state.eye, dt, is_awake, mouse_x, mouse_y, center.x, center.y, eye.get_pixel_size(), peek_openness)
+    eye.update(state.eye, dt, is_awake, mouse_x, mouse_y, center.x, center.y, eye.get_pixel_size(),
+               peek_openness)
 
     -- Cards sway more; our own stress adds to it, and the opponent's hand gets restless while they take
     -- long: the cards twitch more and the fan spreads.
@@ -237,6 +241,17 @@ function hud.draw_knock_button(state)
     ui.draw_button(button, "KNOCK", is_available and KNOCK_AVAILABLE_COLOR or KNOCK_UNAVAILABLE_COLOR)
 
     love.graphics.printf("Deadwood: " .. tostring(deadwood), button.x, button.y - 24, button.w, "center")
+end
+
+-- Draws the button under KNOCK that shows the next meld arrangement of the hand ("MELDS 1/2": the shown
+-- arrangement of the equally good ones); grey when there is only one.
+function hud.draw_arrange_button(state)
+    local hand = state.player_hand
+    local count = #hand.best_combinations
+
+    love.graphics.setFont(state.fonts.base)
+    ui.draw_button(state.layout.arrange_button, "MELDS " .. hand.index_of_combination .. "/" .. count,
+                   count > 1 and ARRANGE_AVAILABLE_COLOR or ARRANGE_UNAVAILABLE_COLOR)
 end
 
 -- Draws the match totals: the opponent's above their cards, ours below our cards.

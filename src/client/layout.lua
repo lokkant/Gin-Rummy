@@ -24,6 +24,8 @@ local HAND_Y_FRACTION = 750 / 1080
 local KNOCK_BUTTON_WIDTH = 140
 local KNOCK_BUTTON_HEIGHT = 50
 local KNOCK_BUTTON_MARGIN = 30
+-- Gap between the KNOCK button and the meld arrangement button under it.
+local ARRANGE_BUTTON_GAP = 14
 
 -- X of the left edge of the stock pile.
 layout.DECK_X = 100
@@ -80,6 +82,14 @@ function layout.get_side_button(w, h)
     }
 end
 
+-- Returns the rect {x, y, w, h} of the button under KNOCK that shows the next meld arrangement.
+function layout.get_arrange_button(w, h)
+    local knock_button = layout.get_side_button(w, h)
+
+    return {x = knock_button.x, y = knock_button.y + knock_button.h + ARRANGE_BUTTON_GAP, w = knock_button.w,
+            h = knock_button.h}
+end
+
 -- Creates the table objects into `state` and lays them out for the current window. The opponent's card
 -- reference is a face-down card that is cloned for every card that flies or sits in the opponent's hand.
 function layout.create(state)
@@ -108,6 +118,7 @@ function layout.apply(state, w, h)
     info.card_width = info.back_texture:getWidth() * card_scale
     info.card_height = info.back_texture:getHeight() * card_scale
     info.knock_button = layout.get_side_button(w, h)
+    info.arrange_button = layout.get_arrange_button(w, h)
 
     state.deck.scaleX = card_scale
     state.deck.scaleY = card_scale
