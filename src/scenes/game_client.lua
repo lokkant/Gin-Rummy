@@ -15,6 +15,7 @@ local overlays = require "client/overlays"
 local input = require "client/input"
 local messages = require "client/messages"
 local sounds = require "client/sounds"
+local ai_session = require "ai/session"
 
 local Scene = {}
 
@@ -28,6 +29,7 @@ local function leave_to_menu()
     sounds.stop_ambient()
 
     if state ~= nil and state.hosting then
+        ai_session.stop()
         server.stop()
         SceneManager.switch("start")
     else
@@ -51,6 +53,9 @@ end
 --   hovered_card                    the hand card lifted by the cursor
 --   taken_from_discard              card taken from the discard pile this turn (can't be thrown back)
 --   draw_requested                  a stock draw was sent and its answer is pending
+--   waiting_for_layoff              the layoff scene is about to run (or runs): the network messages that
+--                                   come after "layoff_phase" stay in the inbox for it and for this scene's
+--                                   return
 --   turn_timer                      {elapsed, limits} how long our turn has gone without a game step, and the
 --                                   server's limits (nil when it sent none); see client/impatience.lua
 -- layout.create adds deck, discard_pile, player_hand, opponent_hand, opponent_card_reference and layout.
@@ -81,6 +86,7 @@ local function new_state(address, options)
         hovered_card = nil,
         taken_from_discard = nil,
         draw_requested = false,
+        waiting_for_layoff = false,
         turn_timer = nil
     }
 end
@@ -163,6 +169,12 @@ function Scene.keypressed(key)
             state.dragging_card = nil
         end
     end
+end
+
+-- The layoff scene is over and this scene is on screen again (see SceneManager.set): the network messages
+-- that were held back for it (the result of the round and the new deal) are taken in again.
+function Scene.resume()
+    state.waiting_for_layoff = false
 end
 
 -- Per frame: move the cards, advance the animations, handle at most one queued server message (it may start
