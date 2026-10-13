@@ -15,6 +15,8 @@ local impatience = require "client/impatience"
 local sounds = require "client/sounds"
 local watchers = require "client/horror/watchers"
 local ambience = require "client/horror/ambience"
+local lamp = require "client/standard/lamp"
+local hum = require "client/standard/hum"
 local felt = require "client/felt"
 local horror = require "client/horror"
 local config = require "config"
@@ -56,6 +58,7 @@ function hud.load(state)
     state.fonts = fonts
     state.spotlight = {turn = 0.5, open = 1}
     state.eye = eye.create()
+    state.lamp = lamp.create()
     state.impatience = impatience.create()
     state.watchers = watchers.create()
     -- opponent_idle: seconds the opponent has taken for their move so far (0 outside their turn);
@@ -67,6 +70,7 @@ function hud.load(state)
     state.eye_peek = {wait = nil, remaining = 0}
     sounds.load()
     ambience.load()
+    hum.load()
 end
 
 -- Whose turn the light shows: "me", "opponent" or nil when nobody's (before the match, while a round
@@ -156,11 +160,14 @@ function hud.update(state, dt)
 
     if impatience.update(state.impatience, dt, state.turn_timer, state.is_my_turn) then
         ambience.stop_heartbeat()
+        hum.stop()
         sounds.play_crack()
     end
 
-    -- The heart beats from the moment the eye starts to turn red until the glass cracks.
+    -- The heart beats (horror mode) or the lamp hums (standard mode) from the moment the stress starts to
+    -- grow until the glass cracks; the hum gets louder with the stress.
     ambience.update_heartbeat(dt, state.impatience.stress, state.impatience.crack == nil)
+    hum.update(dt, state.impatience.stress, state.impatience.crack == nil)
     ambience.update_opponent_heartbeat(dt, opponent_stress, side == "opponent")
 
     -- Faint hum that comes and goes (it fades away while we hesitate), and the rare rustle and knock from
@@ -173,8 +180,8 @@ function hud.update(state, dt)
     sounds.update(dt)
     state.eye.stress = state.impatience.stress
 
-    -- The eye follows the cursor in our turn; in the opponent's turn it sleeps, except for a rare short peek
-    -- (a slit, looking up at their cards).
+    -- The eye (horror mode) follows the cursor in our turn; in the opponent's turn it sleeps, except for a
+    -- rare short peek (a slit, looking up at their cards). The lamp (standard mode) burns in our turn.
     local is_awake = side == "me"
     local peek_openness = update_eye_peek(state, dt, side == "opponent")
 
@@ -182,6 +189,7 @@ function hud.update(state, dt)
     local mouse_x, mouse_y = love.mouse.getPosition()
     eye.update(state.eye, dt, is_awake, mouse_x, mouse_y, center.x, center.y, eye.get_pixel_size(),
                peek_openness)
+    lamp.update(state.lamp, dt, is_awake, state.impatience.stress, side == "opponent")
 
     -- Cards sway more; our own stress adds to it, and the opponent's hand gets restless while they take
     -- long: the cards twitch more and the fan spreads.
@@ -207,16 +215,22 @@ function hud.draw_watchers(state)
     watchers.draw(state.watchers)
 end
 
--- Draws the cracked glass (if any) over the table; its cracks start at the eye.
+-- Draws the cracked glass (if any) over the table; its cracks start at the eye (or the lamp).
 function hud.draw_cracks(state)
     local center = state.layout.eye_center
     impatience.draw(state.impatience, center.x, center.y)
 end
 
--- Draws the eye to the right of the table centre.
-function hud.draw_eye(state)
+-- Draws the centrepiece of the table, to the right of its centre: the eye in the horror mode, the lamp in
+-- the standard mode.
+function hud.draw_centerpiece(state)
     local center = state.layout.eye_center
-    eye.draw(state.eye, center.x, center.y, eye.get_pixel_size())
+
+    if horror.is_master_on() then
+        eye.draw(state.eye, center.x, center.y, eye.get_pixel_size())
+    else
+        lamp.draw(state.lamp, center.x, center.y, lamp.get_pixel_size())
+    end
 end
 
 -- Paints the table. While a player is to move the light is over their row (the two rows' lights fade into

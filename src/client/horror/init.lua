@@ -1,24 +1,16 @@
 -- Switches of the unsettling effects (config.lua): every effect asks here whether it is on and how strong it
--- should be, so one master switch and one intensity slider control them all. The master switch is our own
--- setting (config.horror_enabled) and the host's choice for the match (the server sends it with every new
--- game and round, see horror.set_match_enabled): the effects only run when both allow them. Used by the
--- client modules that implement the effects.
+-- should be, so one master switch and one intensity slider control them all. The master switch is the
+-- player's own choice of the atmosphere (config.horror_enabled, the settings screen): every player picks it
+-- for themselves, two players of one game may have different ones, and the server knows nothing about it.
+-- Used by the client modules that implement the effects.
 
 local config = require "config"
 
 local horror = {}
 
--- Whether the server of the current match allows the effects (true until it says otherwise).
-local match_enabled = true
-
--- Remembers what the server said about the effects for the current match.
-function horror.set_match_enabled(enabled)
-    match_enabled = enabled ~= false
-end
-
--- True when the master switch (ours and the match's) is on.
+-- True when the master switch is on: the player chose the horror atmosphere.
 function horror.is_master_on()
-    return config.horror_enabled and match_enabled
+    return config.horror_enabled
 end
 
 -- True when the master switch and the effect's own switch (a key of config.lua, e.g. "watchers_enabled")

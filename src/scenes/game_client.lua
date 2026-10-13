@@ -16,6 +16,7 @@ local input = require "client/input"
 local messages = require "client/messages"
 local sounds = require "client/sounds"
 local ambience = require "client/horror/ambience"
+local hum = require "client/standard/hum"
 local settings_panel = require "client/settings_panel"
 local ai_session = require "ai/session"
 
@@ -29,6 +30,7 @@ local state
 local function leave_to_menu()
     network.close()
     ambience.stop_ambient()
+    hum.stop()
     settings_panel.close()
 
     if state ~= nil and state.hosting then
@@ -239,7 +241,7 @@ function Scene.draw()
 
     state.deck:draw()
     state.discard_pile:draw()
-    hud.draw_eye(state)
+    hud.draw_centerpiece(state)
     state.opponent_hand:draw()
 
     state.player_hand:draw(state.dragging_card, state.hovered_card, state.selected_card)

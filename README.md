@@ -30,7 +30,8 @@ Run the program without arguments for the game. More options exist:
   Any change of the hand (drawing, discarding) puts the pick back.
 - The button under KNOCK (and the right mouse button) shows the next of the equally good meld arrangements.
 - **SETTINGS** (start menu and pause menu): fullscreen, the old-television effect, card shadows, sound mode
-  and volumes, and the atmosphere (for now only horror). They are saved in `settings.json` in the save
+  and volumes, and the atmosphere: horror (an eye, a heartbeat, unsettling effects) or standard (a lamp that
+  burns in your turn and hums louder the longer you take, an ordinary mouse cursor). They are saved in `settings.json` in the save
   directory and kept between runs; **RESET TO DEFAULTS** puts everything back.
 - In the layoff screen click a card to pick it and click a meld to lay the card on it (or drag it there).
 
@@ -65,23 +66,22 @@ the numbers to the clients, so the settings of the player who hosts the game cou
 
 ### Server settings
 
-When you host a game the **HOST A GAME** screen lets you set the port, the time each phase of a turn lasts
-(the eye starts to redden, it is fully red, the glass cracks, the round is lost) and whether the horror mode
-is on for both players, or pick a saved settings file (or drop a file onto the window). **ALL SETTINGS...**
-on that screen opens a form with every setting of the game;
-SAVE writes it as a Lua file into the `server_configs` folder of the game's save directory, where the host
-screen offers it. A dedicated server can use the same file: `love . --server --port 6789 --config my_server`
-(a name from that folder, or a path to a file). The settings only count on the machine that runs the server;
-the horror switch is sent to the players, the other effects stay each player's own.
+When you host a game the **HOST A GAME** screen lets you set the port and, with four sliders, the time each
+phase of a turn lasts (the eye or the lamp starts to warn, it gets stronger, the glass cracks, the round is
+lost). Those four are all a host can change on the screen; the other numbers of `src/config.lua` can be
+changed with `user_config.lua` (see above). A dedicated server (`love . --server --port 6789`) uses
+`config.lua` and `user_config.lua` of the machine that runs it. The settings only count on the machine that
+runs the server. The atmosphere (horror or standard) is not a server setting: every player picks their own in SETTINGS, and the
+two players of one game may well have different ones.
 
-The pause menu (ESC) has a sound button: all sounds, essential only (cards, heartbeat, glass, invalid
-moves) or none. The card sway can't be switched off.
+The pause menu (ESC) has SETTINGS (which has the sound mode: all sounds, essential only - cards, heartbeat or
+lamp hum, glass, invalid moves - or none, and the volumes) and MAIN MENU. The card sway can't be switched off.
 
 ### Unsettling effects
 
 The creepy extras are in the "Unsettling effects" block of `src/config.lua`; they work at any stage of the
-game (for debugging) and each has its own switch. `horror_enabled = false` turns all of them off and
-`horror_intensity` (0..1) scales them. `darkness_unlit` sets how dark the part without light is. In the game and the layoff scene the table is never evenly lit: the light follows the turn and both players' sides are lit when all cards are open (round result, end of the match, layoff), with the corners always dark. The menus have the plain cloth. Barely visible pairs of
+game (for debugging) and each has its own switch. `horror_enabled = false` (the standard atmosphere, the
+player's own choice in SETTINGS) turns all of them off and `horror_intensity` (0..1) scales them. `darkness_unlit` sets how dark the part without light is. In the game and the layoff scene the table is never evenly lit: the light follows the turn and both players' sides are lit when all cards are open (round result, end of the match, layoff), with the corners always dark. The menus have the plain cloth. Barely visible pairs of
 eyes in the dark half (`watchers_*`), a faint hum that comes and goes and muffled opponent sounds (`ambient_*`, `room_reverb`), a very rare
 muffled knock (`knock_*`),
 a rare phantom card rustle (`phantom_*`), kings and queens that glance at the cursor (`face_gaze_*`),

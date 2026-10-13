@@ -1,12 +1,10 @@
--- A simple vertical settings form (client side) for the host screens: rows with a label on the left and a
--- control on the right - a number field, a text field, an ON/OFF switch or a "choice" button that cycles
--- through a list - plus section headers. The form scrolls with the mouse wheel when the rows do not fit.
--- Used by scenes/host_setup.lua and scenes/config_editor.lua. A row is a table:
+-- A simple vertical form (client side) for the host screen: rows with a label on the left and a control on
+-- the right - a number field that is typed into, or a slider that is dragged - plus section headers. The
+-- form scrolls with the mouse wheel when the rows do not fit. Used by scenes/host_setup.lua, which passes
+-- the mouse moves and releases on for the sliders. A row is a table:
 --   {kind = "header", label}
---   {kind = "number", key, label, text, min, max, integer}   text is what is typed
---   {kind = "text", key, label, text, max_length, allowed}    allowed: Lua pattern of the characters accepted
---   {kind = "bool", key, label, value}
---   {kind = "choice", key, label, options (list of strings), index, on_change (optional function(row))}
+--   {kind = "number", key, label, text, min, max, integer}          text is what is typed
+--   {kind = "slider", key, label, value, min, max, integer, unit}   unit (like " s") follows the number
 
 local love = require "love"
 local ui = require "ui"
@@ -18,6 +16,9 @@ local ROW_HEIGHT = 40
 local CONTROL_PADDING = 4
 -- Share of the form's width taken by the controls (the labels get the rest).
 local CONTROL_SHARE = 0.34
+-- The room kept at the right end of a slider's control for the number, and the height of its track.
+local SLIDER_VALUE_WIDTH = 70
+local SLIDER_TRACK_HEIGHT = 8
 -- Longest text a number field accepts.
 local MAX_NUMBER_LENGTH = 12
 -- Seconds of one blink of the caret.
@@ -27,14 +28,13 @@ local FIELD_COLOR = {0.2, 0.2, 0.2}
 local FIELD_FOCUS_COLOR = {0.28, 0.28, 0.38}
 local FIELD_BORDER_COLOR = {0.8, 0.8, 0.8}
 local BAD_COLOR = {0.9, 0.3, 0.3}
-local ON_COLOR = {0.3, 0.6, 0.3, 1}
-local OFF_COLOR = {0.45, 0.3, 0.3, 1}
-local CHOICE_COLOR = {0.25, 0.4, 0.65, 1}
 local HEADER_COLOR = {1, 0.85, 0.4}
+local SLIDER_TRACK_COLOR = {0.3, 0.3, 0.3, 1}
+local SLIDER_FILL_COLOR = {0.3, 0.6, 0.3, 1}
 
 -- Creates a form from a list of rows. fonts = {label, field}: the fonts of the labels and of the controls.
 function form.new(rows, fonts)
-    return {rows = rows, fonts = fonts, focus = nil, fresh = false, scroll = 0,
+    return {rows = rows, fonts = fonts, focus = nil, fresh = false, scroll = 0, dragging = nil,
             area = {x = 0, y = 0, w = 100, h = 100}}
 end
 
@@ -81,6 +81,29 @@ local function read_number(row)
     return value
 end
 
+-- Returns the rect of the track of a slider whose control is `rect` (the control without the room for the
+-- number).
+local function get_track(rect)
+    return {x = rect.x, y = rect.y + (rect.h - SLIDER_TRACK_HEIGHT) / 2, w = rect.w - SLIDER_VALUE_WIDTH,
+            h = SLIDER_TRACK_HEIGHT}
+end
+
+-- Sets a slider row from the horizontal position x on its track: the value is rounded (to whole numbers for
+-- an integer slider, else to two decimals) and kept between the limits of the slider.
+local function set_slider_from_x(row, rect, x)
+    local track = get_track(rect)
+    local fraction = math.max(0, math.min(1, (x - track.x) / track.w))
+    local value = row.min + (row.max - row.min) * fraction
+
+    if row.integer then
+        value = math.floor(value + 0.5)
+    else
+        value = math.floor(value * 100 + 0.5) / 100
+    end
+
+    row.value = math.max(row.min, math.min(row.max, value))
+end
+
 -- Returns the row with the given key, or nil.
 function form.find_row(self, key)
     for _, row in ipairs(self.rows) do
@@ -89,35 +112,32 @@ function form.find_row(self, key)
     return nil
 end
 
--- Returns the value of the row with this key: a number (nil when the text is not valid), a boolean, the
--- text, or for a choice the chosen option.
+-- Returns the value of the row with this key: a number (nil when the typed text is not valid; a slider always
+-- has one).
 function form.get_value(self, key)
     local row = form.find_row(self, key)
     if row == nil then return nil end
 
-    if row.kind == "number" then return (read_number(row)) end
-    if row.kind == "bool" then return row.value end
-    if row.kind == "choice" then return row.options[row.index] end
-    return row.text
+    if row.kind == "slider" then return row.value end
+    return (read_number(row))
 end
 
--- Puts a value into the row with this key (a number is shown as text).
+-- Puts a value into the row with this key (a number is shown as text; a value outside the limits of a
+-- slider widens them, so that a value that was set is never changed by merely showing it).
 function form.set_value(self, key, value)
     local row = form.find_row(self, key)
     if row == nil then return end
 
-    if row.kind == "number" then
-        row.text = value == math.floor(value) and string.format("%d", value) or string.format("%.10g", value)
-    elseif row.kind == "bool" then
+    if row.kind == "slider" then
         row.value = value
-    elseif row.kind == "choice" then
-        row.index = value
+        row.min = math.min(row.min, value)
+        row.max = math.max(row.max, value)
     else
-        row.text = value
+        row.text = value == math.floor(value) and string.format("%d", value) or string.format("%.10g", value)
     end
 end
 
--- Reads every number and switch of the form into a table key -> value. Returns nil and a message for the
+-- Reads every number and slider of the form into a table key -> value. Returns nil and a message for the
 -- player when a number is not valid (the first bad field gets the focus).
 function form.read_values(self)
     local values = {}
@@ -130,7 +150,7 @@ function form.read_values(self)
                 return nil, problem
             end
             values[row.key] = value
-        elseif row.kind == "bool" then
+        elseif row.kind == "slider" then
             values[row.key] = row.value
         end
     end
@@ -138,11 +158,11 @@ function form.read_values(self)
     return values
 end
 
--- Gives the focus to row i if it has a text control, and scrolls it into view.
+-- Gives the focus to row i if it is a number field, and scrolls it into view.
 function form.focus_row(self, i)
     local row = self.rows[i]
 
-    if row ~= nil and (row.kind == "number" or row.kind == "text") then
+    if row ~= nil and row.kind == "number" then
         self.focus = i
         self.fresh = true
 
@@ -158,44 +178,34 @@ function form.focus_row(self, i)
     end
 end
 
--- Moves the focus to the next (step = 1) or previous (step = -1) text control.
+-- Moves the focus to the next (step = 1) or previous (step = -1) number field.
 local function move_focus(self, step)
     local start = self.focus or (step > 0 and 0 or #self.rows + 1)
 
     for i = start + step, step > 0 and #self.rows or 1, step do
-        local row = self.rows[i]
-        if row.kind == "number" or row.kind == "text" then
+        if self.rows[i].kind == "number" then
             form.focus_row(self, i)
             return
         end
     end
 end
 
--- Cycles a choice row (step = 1 forward, -1 backward) and tells its on_change.
-local function cycle_choice(row, step)
-    row.index = (row.index - 1 + step) % #row.options + 1
-
-    if row.on_change then row.on_change(row) end
-end
-
--- Left click: focuses a field, flips a switch, cycles a choice (a right click cycles backwards). Returns
--- true when the click was on the form's area.
+-- Left click: focuses a number field, or sets a slider and starts dragging it. Returns true when the click
+-- was on the form's area.
 function form.mousepressed(self, x, y, button)
     local area = self.area
     if x < area.x or x > area.x + area.w or y < area.y or y > area.y + area.h then return false end
-    if button ~= 1 and button ~= 2 then return true end
+    if button ~= 1 then return true end
 
     for i, row in ipairs(self.rows) do
         local rect = get_control_rect(self, i)
 
         if row.kind ~= "header" and ui.point_in_rect(x, y, rect) then
-            if row.kind == "bool" and button == 1 then
-                row.value = not row.value
+            if row.kind == "slider" then
+                set_slider_from_x(row, rect, x)
+                self.dragging = i
                 self.focus = nil
-            elseif row.kind == "choice" then
-                cycle_choice(row, button == 1 and 1 or -1)
-                self.focus = nil
-            elseif button == 1 then
+            else
                 form.focus_row(self, i)
             end
 
@@ -207,24 +217,36 @@ function form.mousepressed(self, x, y, button)
     return true
 end
 
--- Typed text goes into the focused field; the first character typed after the focus arrived replaces the
--- old text.
+-- A dragged slider follows the mouse.
+function form.mousemoved(self, x, y)
+    local row = self.dragging and self.rows[self.dragging]
+
+    if row ~= nil then
+        set_slider_from_x(row, get_control_rect(self, self.dragging), x)
+    end
+end
+
+-- Letting go of the button ends the drag of a slider.
+function form.mousereleased(self, x, y, button)
+    if button == 1 then self.dragging = nil end
+end
+
+-- Typed digits go into the focused number field; the first character typed after the focus arrived replaces
+-- the old text.
 function form.textinput(self, t)
     local row = self.focus and self.rows[self.focus]
     if row == nil then return end
 
-    local allowed = row.kind == "number" and "[%d%.%-]" or row.allowed or "."
     local accepted = {}
     for character in t:gmatch(".") do
-        if character:match(allowed) then table.insert(accepted, character) end
+        if character:match("[%d%.%-]") then table.insert(accepted, character) end
     end
     if #accepted == 0 then return end
 
-    local limit = row.kind == "number" and MAX_NUMBER_LENGTH or row.max_length or 40
     local text = self.fresh and "" or row.text
     self.fresh = false
 
-    row.text = string.sub(text .. table.concat(accepted), 1, limit)
+    row.text = string.sub(text .. table.concat(accepted), 1, MAX_NUMBER_LENGTH)
 end
 
 -- Backspace edits the focused field (Ctrl+Backspace clears it), Tab / Down / Enter go to the next field and
@@ -274,13 +296,23 @@ end
 local function draw_control(self, i, row, rect)
     love.graphics.setFont(self.fonts.field)
 
-    if row.kind == "bool" then
-        ui.draw_button(rect, row.value and "ON" or "OFF", row.value and ON_COLOR or OFF_COLOR)
-    elseif row.kind == "choice" then
-        ui.draw_button(rect, row.options[row.index], CHOICE_COLOR)
+    if row.kind == "slider" then
+        local track = get_track(rect)
+        local fraction = row.max > row.min and (row.value - row.min) / (row.max - row.min) or 0
+        local text = row.integer and string.format("%d", row.value) or string.format("%.2f", row.value)
+
+        love.graphics.setColor(SLIDER_TRACK_COLOR)
+        love.graphics.rectangle("fill", track.x, track.y, track.w, track.h, 4, 4)
+        love.graphics.setColor(SLIDER_FILL_COLOR)
+        love.graphics.rectangle("fill", track.x, track.y, track.w * fraction, track.h, 4, 4)
+        love.graphics.setColor(1, 1, 1, 1)
+        love.graphics.circle("fill", track.x + track.w * fraction, track.y + track.h / 2, 10)
+
+        love.graphics.printf(text .. (row.unit or ""), rect.x + rect.w - SLIDER_VALUE_WIDTH,
+                             rect.y + (rect.h - self.fonts.field:getHeight()) / 2, SLIDER_VALUE_WIDTH, "right")
     else
         local is_focused = self.focus == i
-        local is_bad = row.kind == "number" and read_number(row) == nil
+        local is_bad = read_number(row) == nil
 
         love.graphics.setColor(is_focused and FIELD_FOCUS_COLOR or FIELD_COLOR)
         love.graphics.rectangle("fill", rect.x, rect.y, rect.w, rect.h)

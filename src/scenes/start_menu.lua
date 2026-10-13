@@ -3,7 +3,6 @@
 -- somebody's game ("menu", scenes/connect_menu.lua), to host one ("host", scenes/host_setup.lua: port,
 -- settings, then the game server starts inside this program and the player enters the room as a normal
 -- player) or to change their own settings (the screen of client/settings_panel.lua, drawn over this menu).
--- A server settings file is made from the host screen (scenes/config_editor.lua).
 
 local love = require "love"
 local config = require "config"

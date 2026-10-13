@@ -1,7 +1,7 @@
 -- The player's own settings (client side): the list of what can be changed on the settings screen (ROWS),
 -- applying and remembering the choices. They are kept between runs in the file "settings.json" of the save
 -- directory (written after every change, read once at startup by load). They are the player's own picture and
--- sound only; the rules and the timers belong to the host (server_config.lua). A row is {id, label, kind,
+-- sound only; the rules and the timers belong to the host (scenes/host_setup.lua). A row is {id, label, kind,
 -- get, set} with kind "toggle" (a boolean), "choice" (one of `choices`, a list of strings) or "slider" (a
 -- number from `min` to `max` in steps of `step`), and optionally is_available (a function: false while the
 -- setting has no meaning, for example the atmosphere's settings outside the horror mode; the screen shows
@@ -16,6 +16,7 @@ local crt = require "client/crt"
 local shadows = require "client/shadows"
 local cursor = require "client/horror/cursor"
 local ambience = require "client/horror/ambience"
+local hum = require "client/standard/hum"
 local sounds = require "client/sounds"
 
 local settings = {}
@@ -85,17 +86,23 @@ settings.ROWS = {
 
     {title = "Atmosphere"},
     {
-        -- For now there is only the horror atmosphere (every unsettling effect of config.lua on). Other
-        -- atmospheres will be more entries of `choices`, each setting the effects its own way.
-        id = "atmosphere", label = "Atmosphere", kind = "choice", choices = {"horror"},
-        get = function() return "horror" end,
-        set = function() server_config.set_own_value("horror_enabled", true) end
+        -- The horror atmosphere has every unsettling effect of config.lua on (the eye, the heartbeat, ...);
+        -- the standard one has none of them (a lamp instead of the eye, its hum instead of the heartbeat).
+        id = "atmosphere", label = "Atmosphere", kind = "choice", choices = {"horror", "standard"},
+        get = function() return config.horror_enabled and "horror" or "standard" end,
+        set = function(value) server_config.set_own_value("horror_enabled", value == "horror") end
     },
     {
         id = "heartbeat_volume", label = "Heartbeat", kind = "slider", min = 0, max = 1, step = 0.05,
         is_available = function() return config.horror_enabled end,
         get = function() return ambience.heartbeat_volume end,
         set = function(value) ambience.heartbeat_volume = value end
+    },
+    {
+        id = "lamp_hum_volume", label = "Hum of the lamp", kind = "slider", min = 0, max = 1, step = 0.05,
+        is_available = function() return not config.horror_enabled end,
+        get = function() return hum.volume end,
+        set = function(value) hum.volume = value end
     }
 }
 

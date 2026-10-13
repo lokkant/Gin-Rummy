@@ -55,7 +55,7 @@ end
 -- match): 1 at first, then config.timer_shrink_factor once more after every config.timer_shrink_every
 -- rounds, but not below config.timer_shrink_min_factor. Both players get the same limits.
 local function get_time_factor(round_number)
-    if not (config.horror_enabled and config.timer_shrink_enabled) or config.timer_shrink_every <= 0 then
+    if not config.timer_shrink_enabled or config.timer_shrink_every <= 0 then
         return 1
     end
 
@@ -473,8 +473,7 @@ function Game(player1, player2, deck)
 
         local message = json.encode({
             type = "new_round",
-            time_factor = self.time_factor,
-            horror = config.horror_enabled
+            time_factor = self.time_factor
         })
         print("Send:", message)
         player1:send(message)

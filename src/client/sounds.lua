@@ -54,9 +54,10 @@ local STOP_FADE_TIME = 0.08
 -- sounds that belong to the game itself (ESSENTIAL_KINDS), nothing.
 local MODES = {"all", "essential", "off"}
 -- The kinds of sound (see sounds.plays) that stay in the "essential" mode: the glass, the cards, the sound of
--- an invalid move and our heartbeat (client/horror/ambience.lua). The rest (the other unsettling sounds of
--- that file) is there to distract.
-local ESSENTIAL_KINDS = {crack = true, card = true, failure = true, heartbeat = true}
+-- an invalid move and our heartbeat (client/horror/ambience.lua) or the hum of the lamp that takes its place
+-- in the standard mode (client/standard/hum.lua). The rest (the other unsettling sounds of that file) is
+-- there to distract.
+local ESSENTIAL_KINDS = {crack = true, card = true, failure = true, heartbeat = true, lamp_hum = true}
 local mode_index = 1
 
 -- Seconds of the fade-out at the end of a shortened clip.
@@ -92,6 +93,12 @@ local last_failure_time = -1
 local function is_kind_allowed(kind)
     local mode = MODES[mode_index]
     return mode == "all" or (mode == "essential" and ESSENTIAL_KINDS[kind] == true)
+end
+
+-- True when the current sound mode lets this kind of sound play (public for client/standard/hum.lua, which
+-- has a source of its own).
+function sounds.is_allowed(kind)
+    return is_kind_allowed(kind)
 end
 
 -- Returns the loaded source of a clip, or nil if audio is unavailable or the file is missing.

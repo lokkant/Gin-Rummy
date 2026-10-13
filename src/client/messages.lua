@@ -12,7 +12,6 @@ local network = require "network"
 local config = require "config"
 local layout = require "client/layout"
 local sounds = require "client/sounds"
-local horror = require "client/horror"
 
 local messages = {}
 
@@ -158,7 +157,6 @@ end
 -- limits are in this round, and the limits of the last round no longer apply.
 local function reset_table(state, message)
     state.time_factor = message.time_factor or 1
-    horror.set_match_enabled(message.horror)
     state.turn_limits = nil
     state.dragging_card = nil
     state.pressed_card = nil
