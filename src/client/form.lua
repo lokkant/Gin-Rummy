@@ -1,10 +1,17 @@
 -- A simple vertical form (client side) for the host screen: rows with a label on the left and a control on
--- the right - a number field that is typed into, or a slider that is dragged - plus section headers. The
--- form scrolls with the mouse wheel when the rows do not fit. Used by scenes/host_setup.lua, which passes
--- the mouse moves and releases on for the sliders. A row is a table:
+-- the right - a number field that is typed into, a slider that is dragged, a check box or a choice that is
+-- clicked - plus section headers and warnings. The form scrolls with the mouse wheel when the rows do not
+-- fit. Used by scenes/host_setup.lua, which passes the mouse moves and releases on for the sliders. A row is
+-- a table:
 --   {kind = "header", label}
 --   {kind = "number", key, label, text, min, max, integer}          text is what is typed
 --   {kind = "slider", key, label, value, min, max, integer, unit}   unit (like " s") follows the number
+--   {kind = "checkbox", key, label, value}                          value is true or false
+--   {kind = "choice", key, label, choices, index}                   choices = {{value, text}, ...}; a click
+--                                                                   moves on to the next one
+--   {kind = "warning", label, is_shown}                             red text, only while is_shown(form)
+-- A checkbox or a choice may have `enabled_by` = the key of a checkbox: while that one is off the row is
+-- dimmed and a click on it does nothing.
 
 local love = require "love"
 local ui = require "ui"
@@ -31,6 +38,7 @@ local BAD_COLOR = {0.9, 0.3, 0.3}
 local HEADER_COLOR = {1, 0.85, 0.4}
 local SLIDER_TRACK_COLOR = {0.3, 0.3, 0.3, 1}
 local SLIDER_FILL_COLOR = {0.3, 0.6, 0.3, 1}
+local CHECK_COLOR = {0.6, 0.9, 0.6}
 
 -- Creates a form from a list of rows. fonts = {label, field}: the fonts of the labels and of the controls.
 function form.new(rows, fonts)
@@ -104,6 +112,24 @@ local function set_slider_from_x(row, rect, x)
     row.value = math.max(row.min, math.min(row.max, value))
 end
 
+-- Returns the value of a row that is clicked: the checkbox's true / false or the value of the chosen entry.
+local function get_clicked_value(row)
+    if row.kind == "checkbox" then return row.value end
+
+    return row.choices[row.index].value
+end
+
+-- True while the row may be used: it has no `enabled_by` or the checkbox it names is on.
+local function is_enabled(self, row)
+    if row.enabled_by == nil then return true end
+
+    for _, other in ipairs(self.rows) do
+        if other.key == row.enabled_by then return other.value == true end
+    end
+
+    return true
+end
+
 -- Returns the row with the given key, or nil.
 function form.find_row(self, key)
     for _, row in ipairs(self.rows) do
@@ -113,12 +139,13 @@ function form.find_row(self, key)
 end
 
 -- Returns the value of the row with this key: a number (nil when the typed text is not valid; a slider always
--- has one).
+-- has one), true or false for a checkbox, the value of the chosen entry for a choice.
 function form.get_value(self, key)
     local row = form.find_row(self, key)
     if row == nil then return nil end
 
     if row.kind == "slider" then return row.value end
+    if row.kind == "checkbox" or row.kind == "choice" then return get_clicked_value(row) end
     return (read_number(row))
 end
 
@@ -132,13 +159,19 @@ function form.set_value(self, key, value)
         row.value = value
         row.min = math.min(row.min, value)
         row.max = math.max(row.max, value)
+    elseif row.kind == "checkbox" then
+        row.value = value == true
+    elseif row.kind == "choice" then
+        for i, choice in ipairs(row.choices) do
+            if choice.value == value then row.index = i end
+        end
     else
         row.text = value == math.floor(value) and string.format("%d", value) or string.format("%.10g", value)
     end
 end
 
--- Reads every number and slider of the form into a table key -> value. Returns nil and a message for the
--- player when a number is not valid (the first bad field gets the focus).
+-- Reads every number, slider, checkbox and choice of the form into a table key -> value. Returns nil and a
+-- message for the player when a number is not valid (the first bad field gets the focus).
 function form.read_values(self)
     local values = {}
 
@@ -152,6 +185,8 @@ function form.read_values(self)
             values[row.key] = value
         elseif row.kind == "slider" then
             values[row.key] = row.value
+        elseif row.kind == "checkbox" or row.kind == "choice" then
+            values[row.key] = get_clicked_value(row)
         end
     end
 
@@ -190,8 +225,8 @@ local function move_focus(self, step)
     end
 end
 
--- Left click: focuses a number field, or sets a slider and starts dragging it. Returns true when the click
--- was on the form's area.
+-- Left click: focuses a number field, sets a slider and starts dragging it, switches a checkbox or moves a
+-- choice on. Returns true when the click was on the form's area.
 function form.mousepressed(self, x, y, button)
     local area = self.area
     if x < area.x or x > area.x + area.w or y < area.y or y > area.y + area.h then return false end
@@ -200,11 +235,21 @@ function form.mousepressed(self, x, y, button)
     for i, row in ipairs(self.rows) do
         local rect = get_control_rect(self, i)
 
-        if row.kind ~= "header" and ui.point_in_rect(x, y, rect) then
+        if row.kind ~= "header" and row.kind ~= "warning" and ui.point_in_rect(x, y, rect) then
             if row.kind == "slider" then
                 set_slider_from_x(row, rect, x)
                 self.dragging = i
                 self.focus = nil
+            elseif row.kind == "checkbox" or row.kind == "choice" then
+                self.focus = nil
+
+                if is_enabled(self, row) then
+                    if row.kind == "checkbox" then
+                        row.value = not row.value
+                    else
+                        row.index = row.index % #row.choices + 1
+                    end
+                end
             else
                 form.focus_row(self, i)
             end
@@ -296,7 +341,35 @@ end
 local function draw_control(self, i, row, rect)
     love.graphics.setFont(self.fonts.field)
 
-    if row.kind == "slider" then
+    if row.kind == "checkbox" then
+        local size = rect.h
+        local box = {x = rect.x + rect.w - size, y = rect.y, w = size, h = size}
+        local alpha = is_enabled(self, row) and 1 or 0.35
+
+        love.graphics.setColor(FIELD_COLOR[1], FIELD_COLOR[2], FIELD_COLOR[3], alpha)
+        love.graphics.rectangle("fill", box.x, box.y, box.w, box.h)
+        love.graphics.setColor(FIELD_BORDER_COLOR[1], FIELD_BORDER_COLOR[2], FIELD_BORDER_COLOR[3], alpha)
+        love.graphics.rectangle("line", box.x, box.y, box.w, box.h)
+
+        if row.value then
+            love.graphics.setColor(CHECK_COLOR[1], CHECK_COLOR[2], CHECK_COLOR[3], alpha)
+            love.graphics.setLineWidth(4)
+            love.graphics.line(box.x + size * 0.2, box.y + size * 0.55, box.x + size * 0.42,
+                               box.y + size * 0.78, box.x + size * 0.82, box.y + size * 0.22)
+            love.graphics.setLineWidth(1)
+        end
+    elseif row.kind == "choice" then
+        local alpha = is_enabled(self, row) and 1 or 0.35
+
+        love.graphics.setColor(FIELD_COLOR[1], FIELD_COLOR[2], FIELD_COLOR[3], alpha)
+        love.graphics.rectangle("fill", rect.x, rect.y, rect.w, rect.h)
+        love.graphics.setColor(FIELD_BORDER_COLOR[1], FIELD_BORDER_COLOR[2], FIELD_BORDER_COLOR[3], alpha)
+        love.graphics.rectangle("line", rect.x, rect.y, rect.w, rect.h)
+        love.graphics.setColor(1, 1, 1, alpha)
+        local text_y = rect.y + (rect.h - self.fonts.field:getHeight()) / 2
+
+        love.graphics.printf(row.choices[row.index].text, rect.x, text_y, rect.w, "center")
+    elseif row.kind == "slider" then
         local track = get_track(rect)
         local fraction = row.max > row.min and (row.value - row.min) / (row.max - row.min) or 0
         local text = row.integer and string.format("%d", row.value) or string.format("%.2f", row.value)
@@ -347,6 +420,11 @@ function form.draw(self)
                 -- section titles sit a little lower, closer to the rows they introduce
                 love.graphics.setColor(HEADER_COLOR)
                 love.graphics.printf(row.label, area.x, text_y + 6, area.w, "left")
+            elseif row.kind == "warning" then
+                if row.is_shown(self) then
+                    love.graphics.setColor(BAD_COLOR)
+                    love.graphics.printf(row.label, area.x, text_y, area.w, "left")
+                end
             else
                 love.graphics.setColor(1, 1, 1, 1)
                 love.graphics.printf(row.label, area.x, text_y, area.w - rect.w - 12, "left")

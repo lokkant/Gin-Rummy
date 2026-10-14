@@ -13,7 +13,6 @@ local json = require "dkjson"
 local config = require "config"
 local server_config = require "server_config"
 local crt = require "client/crt"
-local shadows = require "client/shadows"
 local cursor = require "client/cursor"
 local atmosphere = require "client/atmosphere"
 local ambience = require "client/horror/ambience"
@@ -62,11 +61,6 @@ settings.ROWS = {
         set = function(value) crt.enabled = value end
     },
     {
-        id = "card_shadows", label = "Card shadows", kind = "toggle",
-        get = function() return shadows.enabled end,
-        set = function(value) shadows.enabled = value end
-    },
-    {
         id = "cursor_style", label = "Mouse cursor", kind = "choice", choices = {"themed", "standard"},
         get = function() return cursor.is_themed and "themed" or "standard" end,
         set = function(value) cursor.is_themed = value == "themed" end
@@ -79,18 +73,13 @@ settings.ROWS = {
         set = function(value) sounds.set_mode(value) end
     },
     config_slider("sound_volume", "Volume", 0, 1, 0.05),
+    {
+        id = "card_volume", label = "Card volume", kind = "slider", min = 0, max = 1, step = 0.05,
+        get = function() return sounds.card_volume end,
+        set = function(value) sounds.card_volume = value end
+    },
     config_slider("opponent_card_volume", "Opponent's cards", 0, 1, 0.05),
     config_slider("failure_volume", "Invalid move sound", 0, 1, 0.05),
-    {
-        id = "hover_volume", label = "Card hover", kind = "slider", min = 0, max = 0.5, step = 0.01,
-        get = function() return sounds.hover_volume end,
-        set = function(value) sounds.hover_volume = value end
-    },
-    {
-        id = "select_volume", label = "Card pick", kind = "slider", min = 0, max = 0.5, step = 0.01,
-        get = function() return sounds.select_volume end,
-        set = function(value) sounds.select_volume = value end
-    },
     {
         id = "background_volume", label = "Background music", kind = "slider", min = 0, max = 1, step = 0.05,
         is_available = function() return atmosphere.get() ~= "horror" end,

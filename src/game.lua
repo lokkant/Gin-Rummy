@@ -116,6 +116,10 @@ function Game(player1, player2, deck)
     --   "over"       someone reached WINNING_SCORE; the Game is dead until a rematch creates a new one
     self.phase = "draw"
 
+    -- The function that gets everything that happens at the table, for the spectators (the server sets it
+    -- when it has any, see notify_spectators); nil when nobody watches.
+    self.spectate_listener = nil
+
     -- Returns the peer whose turn it is.
     function self:current_turn()
         return self.turn
@@ -164,18 +168,10 @@ function Game(player1, player2, deck)
     function self:send_layoff_sync(player)
         local pending = self.pending_knock
 
-        local melds = {}
-        for i, meld_cards in ipairs(pending.meld_cards) do
-            melds[i] = {}
-            for _, card in ipairs(meld_cards) do
-                table.insert(melds[i], card.rank .. "_" .. card.suit)
-            end
-        end
-
         local message = json.encode({
             type = "layoff_sync",
             role = "defender",
-            combinations = melds,
+            combinations = self:get_meld_names(),
             knocker_deadwood = pending.deadwood_names,
             defender_hand = self:get_hand(player)
         })
@@ -202,6 +198,130 @@ function Game(player1, player2, deck)
         else
             self:send_layoff_sync(player)
         end
+    end
+
+    -- Returns 1 for the first player and 2 for the second (the names spectators are shown).
+    function self:get_player_number(player)
+        return player == player1 and 1 or 2
+    end
+
+    -- Tells the spectators what happened, as a table message {type = "spec_...", ...} (server.lua lists
+    -- them). A card that the players are not told about (a card dealt or drawn from the stock, the knock
+    -- discard) carries is_private = true: the server takes the name away unless the spectators see all the
+    -- cards.
+    function self:notify_spectators(message)
+        if self.spectate_listener ~= nil then self.spectate_listener(message) end
+    end
+
+    -- Returns the final hands of both players for the spectators, as {{cards, melds}, {cards, melds}} (first
+    -- player first): the card names in display order (melds first) and the melds as lists of names. After a
+    -- layoff the knocker's melds are those with the laid-off cards in them (self.finished_knock is that
+    -- layoff once finish_layoff has ended it).
+    function self:get_spectator_reveal()
+        local first = self:reveal_fields(player2)
+        local second = self:reveal_fields(player1)
+        local hands = {
+            {cards = first.opponent_cards, melds = first.opponent_melds},
+            {cards = second.opponent_cards, melds = second.opponent_melds}
+        }
+
+        local pending = self.pending_knock or self.finished_knock
+        if pending ~= nil and pending.deadwood_names ~= nil then
+            local melds = self:get_meld_names(pending)
+            local cards = {}
+
+            for _, meld in ipairs(melds) do
+                for _, name in ipairs(meld) do table.insert(cards, name) end
+            end
+            for _, name in ipairs(pending.deadwood_names) do table.insert(cards, name) end
+
+            hands[self:get_player_number(pending.knocker)] = {cards = cards, melds = melds}
+        end
+
+        return hands
+    end
+
+    -- Tells the spectators how a round ended: a heading, lines about it and the points of both players (a
+    -- line for each, with the totals), and the final hands to show face up.
+    -- round_scores = {first player's points, second player's points} of this round.
+    function self:notify_round_result(heading, details, round_scores)
+        local lines = {heading}
+
+        for _, line in ipairs(details) do table.insert(lines, line) end
+        table.insert(lines, string.format("Player 1: +%d   (total %d)", round_scores[1], self.player1_score))
+        table.insert(lines, string.format("Player 2: +%d   (total %d)", round_scores[2], self.player2_score))
+
+        self:notify_spectators({
+            type = "spec_round_result", lines = lines, scores = {self.player1_score, self.player2_score},
+            hands = self:get_spectator_reveal()
+        })
+        self.finished_knock = nil
+    end
+
+    -- Remembers a short text about what just happened (a knock, the result of a round, the end of the match)
+    -- for the spectators: they get it with the next snapshot, with a number that grows with every text, so
+    -- that a client shows each one once.
+    function self:set_note(text)
+        self.note_id = (self.note_id or 0) + 1
+        self.note_text = text
+    end
+
+    -- Returns the knocker's melds of the layoff (`pending`, default: the running one) as lists of card names
+    -- (the cards laid off so far are in them).
+    function self:get_meld_names(pending)
+        local melds = {}
+
+        for i, meld_cards in ipairs((pending or self.pending_knock).meld_cards) do
+            melds[i] = {}
+            for _, card in ipairs(meld_cards) do
+                table.insert(melds[i], card.rank .. "_" .. card.suit)
+            end
+        end
+
+        return melds
+    end
+
+    -- Returns the table as a spectator sees it (the message "spectate_state", see server.lua): the phase,
+    -- whose turn it is, the scores, the stock count, the discard pile, both hands and the last note. A hand
+    -- carries its card names only when `sees_all` or when the layoff phase has turned the cards face up for
+    -- everyone; else only the number of cards. During the layoff the knocker's melds and leftover cards are
+    -- given too.
+    function self:get_spectator_view(sees_all)
+        local pending = self.pending_knock
+        local is_layoff = self.phase == "layoff" and pending ~= nil
+        local reveal = sees_all or is_layoff
+
+        -- Returns what a spectator sees of a hand.
+        local function view_of(hand)
+            local view = {count = #hand}
+            if reveal then view.cards = hand end
+            return view
+        end
+
+        local view = {
+            type = "spectate_state",
+            sees_all = sees_all == true,
+            phase = self.phase,
+            turn = self:get_player_number(self.turn),
+            round = self.round_number,
+            scores = {self.player1_score, self.player2_score},
+            stock = #deck.cards,
+            discard = self.discard_pile,
+            hands = {view_of(self.player1_hand), view_of(self.player2_hand)},
+            is_over = self.is_over_game
+        }
+
+        if self.note_text ~= nil then view.note = {id = self.note_id, text = self.note_text} end
+
+        if is_layoff then
+            view.layoff = {
+                knocker = self:get_player_number(pending.knocker),
+                melds = self:get_meld_names(),
+                deadwood = pending.deadwood_names
+            }
+        end
+
+        return view
     end
 
     -- Adds `amount` to the match total of `player`.
@@ -274,6 +394,7 @@ function Game(player1, player2, deck)
             local message = build_turn_message()
             print("Send:", message)
             self.turn:send(message)
+            self:notify_spectators({type = "spec_turn", player = self:get_player_number(self.turn)})
         end
     end
 
@@ -304,6 +425,9 @@ function Game(player1, player2, deck)
                 player1:send(message3)
                 player2:send(message2)
                 player2:send(message3)
+
+                self:notify_spectators({type = "spec_deal", player = 1, card = card1, is_private = true})
+                self:notify_spectators({type = "spec_deal", player = 2, card = card2, is_private = true})
             end
             self.is_new_round = false
             self.phase = "draw"
@@ -324,6 +448,9 @@ function Game(player1, player2, deck)
             player1:send(message2)
             player2:send(message2)
             self:current_turn():send(message)
+
+            self:notify_spectators({type = "spec_discard_pile", card = top_discard})
+            self:notify_spectators({type = "spec_turn", player = self:get_player_number(self.turn)})
 
         end
     end
@@ -355,6 +482,9 @@ function Game(player1, player2, deck)
         self.take_card = true
         self.idle_time = 0
         self.phase = "discard"
+
+        self:notify_spectators({type = "spec_draw_deck", player = self:get_player_number(player), card = card,
+                                is_private = true})
     end
 
     -- Draw phase: the current player takes the top discard card. It is public, so only the opponent is
@@ -382,6 +512,9 @@ function Game(player1, player2, deck)
         self.take_card = true
         self.idle_time = 0
         self.phase = "discard"
+
+        self:notify_spectators({type = "spec_draw_discard", player = self:get_player_number(player),
+                                card = card})
     end
 
     -- Discard phase: moves `card_name` from the current player's hand to the discard pile and ends the
@@ -399,6 +532,9 @@ function Game(player1, player2, deck)
             self:reject(player)
         else
             table.insert(self.discard_pile, card_name)
+
+            self:notify_spectators({type = "spec_discard", player = self:get_player_number(player),
+                                    card = card_name})
 
             local message = json.encode({type = "opponent_place_card_to_discard_pile", card = card_name})
             print("Send:", message)
@@ -421,14 +557,25 @@ function Game(player1, player2, deck)
         end
     end
 
+    -- Starts the clock of the turn of the player to move (idle_time counts from now) and tells the other
+    -- player with "opponent_turn_started" and the limits, so their view of the opponent's stress runs on the
+    -- same clock as the server's.
+    local function start_turn_clock()
+        self.turn_acknowledged = true
+        self.idle_time = 0
+
+        local message = json.encode({type = "opponent_turn_started", limits = get_idle_limits()})
+        print("Send:", message)
+        self:get_opponent(self.turn):send(message)
+    end
+
     -- The client of `player` reports that it has just shown them their turn (the "is_my_turn" message may
     -- wait in its queue behind the result banner or the deal), so the turn timer starts now. Only valid
     -- once per turn, from the player to move.
     function self:turn_started(player)
         if self.phase ~= "draw" or player ~= self.turn or self.turn_acknowledged then return end
 
-        self.turn_acknowledged = true
-        self.idle_time = 0
+        start_turn_clock()
     end
 
     -- Per frame (dt in seconds): while a player has to draw or discard, counts the time since their last game
@@ -444,8 +591,7 @@ function Game(player1, player2, deck)
             self.ack_wait = self.ack_wait + dt
             if self.ack_wait < config.turn_ack_wait then return end
 
-            self.turn_acknowledged = true
-            self.idle_time = 0
+            start_turn_clock()
         end
 
         self.idle_time = self.idle_time + dt
@@ -480,6 +626,7 @@ function Game(player1, player2, deck)
         player1:send(message)
         player2:send(message)
 
+        self:notify_spectators({type = "spec_new_round"})
         self:start_game()
     end
 
@@ -568,6 +715,8 @@ function Game(player1, player2, deck)
         player1:send(message1)
         player2:send(message2)
 
+        self:set_note("Draw: nobody scores")
+        self:notify_round_result("DRAW", {"The stock is almost empty: nobody scores"}, {0, 0})
         self:start_new_round()
     end
 
@@ -579,6 +728,15 @@ function Game(player1, player2, deck)
 
         local winner = self:get_opponent(slow_player)
         self:add_score(winner, config.timeout_penalty)
+        self:set_note(string.format("Player %d took too long: +%d for Player %d",
+                                    self:get_player_number(slow_player), config.timeout_penalty,
+                                    self:get_player_number(winner)))
+
+        local round_scores = {0, 0}
+        round_scores[self:get_player_number(winner)] = config.timeout_penalty
+        self:notify_round_result("TIME OUT", {
+            string.format("Player %d took too long", self:get_player_number(slow_player))
+        }, round_scores)
 
         -- The round_result JSON as seen by `player`.
         local function build_message(player)
@@ -640,7 +798,13 @@ function Game(player1, player2, deck)
             if self:get_total_score(second) > self:get_total_score(first) then
                 winner = second
             end
+
+            self:notify_spectators({type = "spec_game_over", winner = self:get_player_number(winner),
+                                    scores = {self.player1_score, self.player2_score}})
             local loser = (winner == first) and second or first
+
+            self:set_note(string.format("%s - Player %d wins the match!", self.note_text or "",
+                                        self:get_player_number(winner)))
 
             local win_message = json.encode({type = "game_over", you_won = true})
             local lose_message = json.encode({type = "game_over", you_won = false})
@@ -683,6 +847,31 @@ function Game(player1, player2, deck)
 
         self:add_score(knocker, knocker_round_score)
         self:add_score(opponent_player, opponent_round_score)
+
+        local knocker_number = self:get_player_number(knocker)
+        local opponent_number = self:get_player_number(opponent_player)
+        if is_undercut then
+            self:set_note(string.format("Undercut! Player %d +%d", opponent_number, opponent_round_score))
+        elseif is_gin then
+            self:set_note(string.format("Gin! Player %d +%d", knocker_number, knocker_round_score))
+        else
+            self:set_note(string.format("Player %d knocked: +%d", knocker_number, knocker_round_score))
+        end
+
+        local details = {
+            string.format("Player %d knocked with %d deadwood", knocker_number, knocker_deadwood),
+            string.format("Player %d has %d deadwood", opponent_number, opponent_deadwood)
+        }
+        if #laid_off_cards > 0 then
+            table.insert(details, string.format("Player %d laid off %d card(s) (%d points)", opponent_number,
+                                                #laid_off_cards, laid_off_value))
+        end
+
+        local round_scores = {0, 0}
+        round_scores[knocker_number] = knocker_round_score
+        round_scores[opponent_number] = opponent_round_score
+        local heading = is_undercut and "UNDERCUT!" or (is_gin and "GIN!" or "KNOCK")
+        self:notify_round_result(heading, details, round_scores)
 
         -- The same numbers for both players, each from their own point of view (your_* / opponent_*).
         local knocker_reveal = self:reveal_fields(knocker)
@@ -797,6 +986,8 @@ function Game(player1, player2, deck)
         print("Send:", opponent_discard_message)
         player:send(knocker_discard_message)
         opponent_player:send(opponent_discard_message)
+        self:notify_spectators({type = "spec_knock_discard", player = self:get_player_number(player),
+                                card = discard_name, is_private = true})
 
         local is_gin = knocker_deadwood == 0
 
@@ -843,6 +1034,14 @@ function Game(player1, player2, deck)
         end
 
         self.pending_knock.deadwood_names = deadwood_names
+        self:set_note(string.format("Player %d knocks with %d deadwood", self:get_player_number(player),
+                                    knocker_deadwood))
+
+        -- the layoff turns the cards face up for everybody: the spectators get both hands
+        self:notify_spectators({
+            type = "spec_layoff_phase", knocker = self:get_player_number(player), melds = self:get_meld_names(),
+            deadwood = deadwood_names, hands = {self.player1_hand, self.player2_hand}
+        })
 
         -- The layoff_phase JSON for one of the two roles; the payload is the same for both.
         local function build_layoff_message(role)
@@ -895,6 +1094,9 @@ function Game(player1, player2, deck)
         local message = json.encode({type = "opponent_layoff", card = card_name, meld_index = meld_index})
         print("Send:", message)
         pending.knocker:send(message)
+
+        self:notify_spectators({type = "spec_layoff_card", player = self:get_player_number(player),
+                                card = card_name, meld_index = meld_index})
         return true
     end
 
@@ -916,6 +1118,8 @@ function Game(player1, player2, deck)
 
         local _, final_opponent_deadwood = best_combinations(self:hand_cards_data(player))
 
+        -- the result is told to the spectators with the melds of this layoff (see get_spectator_reveal)
+        self.finished_knock = pending
         self.pending_knock = nil
 
         self:finalize_round(pending.knocker, pending.opponent, pending.knocker_deadwood, final_opponent_deadwood,

@@ -228,12 +228,14 @@ function love.load(arg)
     local layoff_scene = require "scenes/layoff_scene"
     local start_menu = require "scenes/start_menu"
     local host_setup = require "scenes/host_setup"
+    local spectate_scene = require "scenes/spectate_scene"
 
     SceneManager.add("game", game_client)
     SceneManager.add("menu", connect_menu)
     SceneManager.add("layoff", layoff_scene)
     SceneManager.add("start", start_menu)
     SceneManager.add("host", host_setup)
+    SceneManager.add("spectate", spectate_scene)
 
     local address = get_option(arg, "--connect")
     if address then

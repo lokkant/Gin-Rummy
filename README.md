@@ -29,7 +29,8 @@ Run the program without arguments for the game. More options exist:
   `Space` throws the picked card away and `Enter` knocks with it (both do nothing while no card is picked).
   Any change of the hand (drawing, discarding) puts the pick back.
 - The button under KNOCK (and the right mouse button) shows the next of the equally good meld arrangements.
-- **SETTINGS** (start menu and pause menu): fullscreen, the old-television effect, card shadows, sound mode
+- The number under the stock is how many cards are left in it, and the pile gets thinner as it runs out.
+- **SETTINGS** (start menu and pause menu): fullscreen, the old-television effect, sound mode
   and volumes, and the atmosphere: horror (an eye, a heartbeat, unsettling effects), standard (a lamp that
   burns in your turn and hums louder the longer you take, an ordinary mouse cursor) or unicorn (a pink table
   over which rainbows crawl like snakes, in the menus too, a pink and violet unicorn with three stars on its
@@ -77,11 +78,24 @@ count.
 When you host a game the **HOST A GAME** screen lets you set the port and, with three sliders, the time each
 phase of a turn lasts (when the tension starts to grow - the eye reddens, the lamp hums louder, the unicorn
 watches the sand run -, after how long more the glass cracks, and how long after the crack the round is
-lost). Those three are all a host can change on the screen; the other numbers of `src/config.lua` can be
-changed with `user_config.lua` (see above). A dedicated server (`love . --server --port 6789`) uses
+lost). Below them are the spectator settings (see "Spectators"). These are all a host can change on the
+screen; the other numbers of `src/config.lua` can be changed with `user_config.lua` (see above). A dedicated server (`love . --server --port 6789`) uses
 `config.lua` and `user_config.lua` of the machine that runs it. The settings only count on the machine that
 runs the server. The atmosphere (horror or standard) is not a server setting: every player picks their own in SETTINGS, and the
 two players of one game may well have different ones.
+
+### Spectators
+
+With the check box **Allow spectators** on the host screen, everybody who joins after the two players is a
+spectator instead of being turned away (up to `max_spectators` = 8). A spectator only watches, and sees the same
+animations as the players: the deal, the cards flying from the stock and to the discard pile, the knock with
+its pause, the layoff with the cards laid off on the melds, the result of every round on a banner, the scores
+and whose turn it is. The choice **Spectators see** says what they see: **TABLE ONLY** (the hands
+are face down, as they would be to somebody standing by the table; in the layoff phase the cards are face up
+for everybody, as for the players) or **ALL CARDS** (both hands face up). With all cards the screen warns
+that a spectator can tell a player the cards of the opponent, which is cheating, so use it only with people
+you trust. A dedicated server takes `allow_spectators` and `spectators_see_all` from its `config.lua` or
+`user_config.lua`.
 
 The pause menu (ESC) has SETTINGS (which has the sound mode: all sounds, essential only - cards, button
 clicks, picking a card, heartbeat or lamp hum, glass, invalid moves - or none, and the volumes) and MAIN MENU.

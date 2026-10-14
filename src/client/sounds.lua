@@ -27,9 +27,9 @@ local CRACK_CLIPS = {
 -- The sounds of a card in play. A random one is played each time (never the same twice in a row), see
 -- play_card.
 local CARD_CLIPS = {
-    {file = "assets/sounds/short-beep-of-cards_1.mp3", volume = 0.7},
-    {file = "assets/sounds/short-beep-of-cards_2.mp3", volume = 0.7},
-    {file = "assets/sounds/short-beep-of-cards_3.mp3", volume = 0.7}
+    {file = "assets/sounds/short-beep-of-cards_1.mp3", volume = 0.5},
+    {file = "assets/sounds/short-beep-of-cards_2.mp3", volume = 0.5},
+    {file = "assets/sounds/short-beep-of-cards_3.mp3", volume = 0.5}
 }
 -- client/horror/ambience.lua slows one of them down for its rustle.
 sounds.CARD_CLIPS = CARD_CLIPS
@@ -102,11 +102,15 @@ local playing = {}
 -- changes it.
 sounds.crack_volume = 1
 
--- The player's own volumes of the sound of the cursor coming onto a card and of the sound of a card being
--- picked (shares of config.sound_volume; these recordings are loud, so the usual values are small); the
--- settings screen changes them.
-sounds.hover_volume = 0.15
-sounds.select_volume = 0.1
+-- The player's own volume (0..1) of every sound of the cards: dealing, drawing and discarding, the cursor
+-- coming onto a card and a card being picked (a share of config.sound_volume, on top of the opponent's cards
+-- volume for their cards); the settings screen changes it.
+sounds.card_volume = 1
+
+-- The loudness of the sound of the cursor coming onto a card and of the sound of a card being picked at
+-- sounds.card_volume 1 (shares of config.sound_volume; these recordings are loud, so the values are small).
+local HOVER_LOUDNESS = 0.15
+local SELECT_LOUDNESS = 0.1
 
 -- How many sounds of each kind were started since the program began: {crack, card, click, card_hover,
 -- card_select, failure}.
@@ -385,8 +389,9 @@ end
 -- Plays the sound of a card: dealt or drawn into a hand, or put on the discard pile. A random clip is used
 -- and every play differs a little from the others in pitch and volume. loudness (0..1) scales it, e.g.
 -- quieter for the opponent's cards; behind_wall = true muffles it (the opponent's cards). Sounds that would
--- follow the previous one by less than MIN_CARD_INTERVAL are skipped.
+-- follow the previous one by less than MIN_CARD_INTERVAL are skipped. sounds.card_volume scales it too.
 function sounds.play_card(loudness, behind_wall)
+    loudness = loudness * sounds.card_volume
     if config.sound_volume <= 0 or loudness <= 0 then return end
 
     local now = love.timer.getTime()
@@ -440,16 +445,16 @@ function sounds.play_click()
 end
 
 -- Plays the soft sound of the cursor coming onto a card of the hand, at most once per HOVER_MIN_INTERVAL
--- seconds, at sounds.hover_volume of config.sound_volume with a small random pitch change.
+-- seconds, at HOVER_LOUDNESS * sounds.card_volume of config.sound_volume with a small random pitch change.
 function sounds.play_card_hover()
-    if config.sound_volume <= 0 or sounds.hover_volume <= 0 then return end
+    if config.sound_volume <= 0 or sounds.card_volume <= 0 then return end
 
     local now = love.timer.getTime()
     if now - last_hover_time < HOVER_MIN_INTERVAL then return end
 
     local pitch = 1 + (love.math.random() * 2 - 1) * HOVER_PITCH_VARIATION
 
-    local volume = sounds.hover_volume * config.sound_volume
+    local volume = HOVER_LOUDNESS * sounds.card_volume * config.sound_volume
 
     if play_clip(HOVER_CLIP, "card_hover", volume, pitch, {dull = true}) then
         last_hover_time = now
@@ -457,14 +462,15 @@ function sounds.play_card_hover()
 end
 
 -- Plays the sound of a card being picked with a click (`is_picked` true) or put back (a lower pitch), at
--- sounds.select_volume of config.sound_volume with a small random pitch change.
+-- SELECT_LOUDNESS * sounds.card_volume of config.sound_volume with a small random pitch change.
 function sounds.play_card_select(is_picked)
-    if config.sound_volume <= 0 or sounds.select_volume <= 0 then return end
+    if config.sound_volume <= 0 or sounds.card_volume <= 0 then return end
 
     local variation = 1 + (love.math.random() * 2 - 1) * SELECT_PITCH_VARIATION
     local pitch = (is_picked and 1 or UNSELECT_PITCH) * variation
 
-    play_clip(SELECT_CLIP, "card_select", sounds.select_volume * config.sound_volume, pitch, {dull = true})
+    play_clip(SELECT_CLIP, "card_select", SELECT_LOUDNESS * sounds.card_volume * config.sound_volume, pitch,
+              {dull = true})
 end
 
 -- Plays the soft sound of an invalid move (a move out of turn, a card that may not be played, ...). Quiet

@@ -27,7 +27,7 @@ local shader
 -- grain, the rolling band, the darkening of the corners, and the colour fringe at the edge in shares of the
 -- width.
 local SCANLINE_STRENGTH = 0.3
-local GRAIN_STRENGTH = 0.06
+local GRAIN_STRENGTH = 0.08
 local BAND_STRENGTH = 0.04
 local CORNER_DARKENING = 0.16
 local FRINGE = 0.0012

@@ -8,9 +8,6 @@ local love = require "love"
 
 local shadows = {}
 
--- Set to false to draw no shadows (the settings screen).
-shadows.enabled = true
-
 -- Position of the light as fractions of the window width and height (above the top edge of the window).
 local LIGHT_X = 0.5
 local LIGHT_Y = -0.35
@@ -50,8 +47,6 @@ end
 -- Draws the shadow of a picture: `texture` with its centre at (cx, cy), turned by `angle` and scaled by
 -- (sx, sy), floating at `altitude` card heights. The previous shader and colour are restored.
 function shadows.draw_texture(texture, cx, cy, angle, sx, sy, altitude)
-    if not shadows.enabled then return end
-
     local light_x = LIGHT_X * love.graphics.getWidth()
     local light_y = LIGHT_Y * love.graphics.getHeight()
     local dx, dy = cx - light_x, cy - light_y
@@ -87,8 +82,6 @@ end
 -- Draws the shadow of a card exactly where and how card:draw(is_wobble, nervousness) puts the card (same
 -- sway, zoom and tilt). `altitude` (card heights) overrides the one worked out from the card.
 function shadows.draw(card, is_wobble, nervousness, altitude)
-    if not shadows.enabled then return end
-
     local cx, cy, angle, sx, sy = card:get_pose(is_wobble, nervousness)
 
     shadows.draw_texture(card.texture, cx, cy, angle, sx, sy, altitude or shadows.get_altitude(card))

@@ -10,6 +10,7 @@ require 'shaders'
 local love = require "love"
 local ui = require "ui"
 local knock = require "client/knock"
+local messages = require "client/messages"
 local eye = require "client/horror/eye"
 local impatience = require "client/impatience"
 local sounds = require "client/sounds"
@@ -54,6 +55,7 @@ function hud.load(state)
         fonts = {
             base = love.graphics.newFont("ArchivoBlack-Regular.ttf"),
             number = love.graphics.newFont("ArchivoBlack-Regular.ttf", 28),
+            small = love.graphics.newFont("ArchivoBlack-Regular.ttf", 18),
             gin = love.graphics.newFont("ArchivoBlack-Regular.ttf", 48),
             round_result = love.graphics.newFont("ArchivoBlack-Regular.ttf", 20)
         }
@@ -66,12 +68,15 @@ function hud.load(state)
     state.unicorn = unicorn.create()
     state.impatience = impatience.create()
     state.watchers = watchers.create()
-    -- opponent_idle: seconds the opponent has taken for their move so far (0 outside their turn);
-    -- time_factor: the share of the normal turn timer limits in this round (the server sends it);
+    -- stock_count: the cards left in the stock (the server does not send it: the messages that take a card
+    -- out of the stock count it down, see messages.lua);
+    -- opponent_idle: seconds the opponent has taken for their move so far (the server's clock of their turn,
+    -- 0 outside it); opponent_limits: the limits of that clock, nil while it does not run (see messages.lua);
     -- eye_peek: seconds until the eye's next peek in the opponent's turn (nil = not drawn yet) and seconds
     -- the current peek still lasts.
+    state.stock_count = messages.STOCK_SIZE
     state.opponent_idle = 0
-    state.time_factor = 1
+    state.opponent_limits = nil
     state.eye_peek = {wait = nil, remaining = 0}
     sounds.load()
     ambience.load()
@@ -89,21 +94,13 @@ local function get_active_side(state)
     return state.is_my_turn and "me" or "opponent"
 end
 
--- The turn timer limits {fade_start, fade_full, ...} in seconds: the ones the server sent with our last
--- turn, or the ones it would send (config.lua, shortened in later rounds) before we had a turn this round.
-local function get_turn_limits(state)
-    if state.turn_limits then return state.turn_limits end
-
-    local factor = state.time_factor
-    local fade_start = config.idle_warning_start * factor
-
-    return {fade_start = fade_start, fade_full = fade_start + config.idle_warning_full_delay * factor}
-end
-
--- How worried the opponent is, 0..1: it grows from 0 to 1 while they take longer than the first limit, like
--- our own stress does for us.
+-- How worried the opponent is, 0..1: it grows from 0 to 1 between the first and the second limit of their
+-- turn timer (the server's limits, sent with "opponent_turn_started"), like our own stress does for us, and
+-- stays at 1 after that. It is 0 while their clock is not running.
 local function get_opponent_stress(state)
-    local limits = get_turn_limits(state)
+    local limits = state.opponent_limits
+    if limits == nil then return 0 end
+
     local span = math.max(0.001, limits.fade_full - limits.fade_start)
 
     return math.max(0, math.min(1, (state.opponent_idle - limits.fade_start) / span))
@@ -157,7 +154,7 @@ function hud.update(state, dt)
 
     spotlight.open = spotlight.open + ((side == nil and 1 or 0) - spotlight.open) * follow
 
-    if side == "opponent" then
+    if side == "opponent" and state.opponent_limits ~= nil then
         state.opponent_idle = state.opponent_idle + dt
     else
         state.opponent_idle = 0
@@ -292,11 +289,23 @@ function hud.draw_arrange_button(state)
                    count > 1 and ARRANGE_AVAILABLE_COLOR or ARRANGE_UNAVAILABLE_COLOR)
 end
 
--- Draws the match totals: the opponent's above their cards, ours below our cards.
+-- Draws the match totals: the opponent's above their cards, ours below our cards, and the number of cards
+-- left in the stock under the stock.
 function hud.draw_scores(state)
     local info = state.layout
 
     love.graphics.setColor(1, 1, 1, 1)
+
+    if state.has_started_first_game then
+        local deck = state.deck
+        local deck_width = info.deck_texture:getWidth() * deck.scaleX
+        local deck_height = info.deck_texture:getHeight() * deck.scaleY
+
+        love.graphics.setFont(state.fonts.small)
+        love.graphics.printf(tostring(state.stock_count), deck.x, deck.y + deck_height + 6, deck_width,
+                             "center")
+    end
+
     love.graphics.setFont(state.fonts.number)
 
     love.graphics.printf(state.opponent_total_score, 0, info.opponent_y - 30 * scale, love.graphics.getWidth(), "center")

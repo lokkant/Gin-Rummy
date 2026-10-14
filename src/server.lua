@@ -10,7 +10,10 @@
 -- (Server.attach_local, used by the computer player, see ai/links/local.lua): the same messages, no socket.
 -- A card is its name "<rank>_<suit>", e.g. "10_heart", "A_spade" (ranks 2-10 J Q K A; suits heart,
 -- diamond, club, spade). A meld is a list of card names; "combinations" is a list of melds.
--- Fields shown in [brackets] are optional. Invalid or out-of-turn requests are silently ignored.
+-- Fields shown in [brackets] are optional. Invalid or out-of-turn requests are silently ignored. Spectators
+-- (see config.allow_spectators) only receive; whatever they send, apart from spectate_request, is ignored.
+-- They get what the players get, as events of their own (spec_*), so that their screen can play the same
+-- animations, and the whole table once when they join.
 --
 -- Client -> server (routed in handle_message below, rules in game.lua)
 --   type                        fields                    meaning
@@ -25,6 +28,8 @@
 --                                                         knocker's combinations)
 --   finish_layoff               -                         layoff phase, defender only: no more cards to lay
 --   rematch_response            answer                    boolean, only valid after game_over
+--   spectate_request            -                         a spectator asks for the table again (it is
+--                                                         answered with spectate_state)
 --
 -- Server -> client (to one player unless noted)
 --   type                                  fields           meaning
@@ -45,6 +50,9 @@
 --                                                          cards (names) and opponent_cards = how many the
 --                                                          opponent holds: the client compares them with
 --                                                          its view and repairs it if they differ
+--   opponent_turn_started                 limits          the opponent's turn clock has started (their client
+--                                                          showed their turn, or waited too long): limits as
+--                                                          in is_my_turn; the opponent's stress runs from now
 --   sync                                  your_hand, discard_pile, opponent_cards, is_my_turn,
 --                                         [taken_from_discard]
 --                                                          sent after a request of yours was refused during
@@ -82,6 +90,47 @@
 --   game_over                             you_won, [opponent_disconnected]
 --                                                          the match ended (or the opponent left)
 --   opponent_declined_rematch             -                the opponent said no / left after game_over
+--   spectator                             sees_all         to a spectator, once, when they join (a third
+--                                                         client while config.allow_spectators is on):
+--                                                         they watch and can not move; sees_all tells
+--                                                         whether they see all the cards
+--   spectate_state                        waiting | phase, turn, round, scores, stock, discard, hands,
+--                                         sees_all, is_over, [note], [layoff]
+--                                                         to a spectator when they join or ask
+--                                                         (spectate_request): the whole table as it is, to
+--                                                         put their view right; the events below follow.
+--                                                         turn is 1 or 2 (the player to move), scores =
+--                                                         {first, second}, stock = cards left, discard =
+--                                                         names bottom first, hands = {{count, [cards]},
+--                                                         {count, [cards]}} (cards: names, only when
+--                                                         sees_all or in the layoff phase), note = {id,
+--                                                         text}, layoff = {knocker, melds, deadwood};
+--                                                         waiting = true when no game runs (also sent to
+--                                                         the spectators when the game ends)
+--   spec_new_game, spec_new_round         -                to the spectators: a new match / round, clear
+--                                                         the table; spec_new_game also zeroes the scores
+--   spec_deal                             player, [card]   the player (1 or 2) got a card in the deal
+--   spec_discard_pile                     card             the face-up card that starts the round
+--   spec_turn                             player           it is this player's move
+--   spec_draw_deck                        player, [card]   the player took the top stock card
+--   spec_draw_discard                     player, card     the player took the top card of the pile
+--   spec_discard                          player, card     the player discarded this card
+--   spec_knock_discard                    player, [card]   the player knocked: this card goes face down onto
+--                                                         the pile
+--   spec_layoff_phase                     knocker, melds, deadwood, hands
+--                                                         the layoff starts: the cards of both players are
+--                                                         face up (hands = {first's names, second's names})
+--   spec_layoff_card                      player, card, meld_index
+--                                                         the defender attached a card to a meld
+--   spec_round_result                     lines, scores, hands
+--                                                         the round is scored: lines = texts to show (the
+--                                                         heading first), scores = the totals, hands =
+--                                                         {{cards, melds}, {cards, melds}} the final hands
+--                                                         face up, melds first
+--   spec_game_over                        winner, scores   the match ended (winner is 1 or 2)
+--                                         In the spec_ messages [card] is only there when
+--                                         config.spectators_see_all is on, for a card the players are not
+--                                         told of (the stock, the knock).
 --
 -- Typical order: new_game, then 10 x (get_card_from_deck + opponent_get_card_from_deck),
 -- update_discard_pile, is_my_turn; turns repeat (draw, then discard or knock). A knock sends knock_discard,
@@ -109,6 +158,27 @@ local player2
 local game
 local rematch_state
 
+-- The spectators (peers that only watch, see config.allow_spectators).
+local spectators = {}
+
+-- Sends an event of the game (a table, see Game:notify_spectators) to all spectators. A card that the players
+-- are not told of (is_private) is left out unless the spectators see all the cards.
+local function send_to_spectators(event)
+    if #spectators == 0 then return end
+
+    if event.is_private and config.spectators_see_all ~= true then event.card = nil end
+    event.is_private = nil
+
+    local message = json.encode(event)
+    for _, peer in ipairs(spectators) do peer:send(message) end
+end
+
+-- Tells the spectators that no game runs (a player left, a rematch was refused).
+local function send_waiting_to_spectators()
+    local message = json.encode({type = "spectate_state", waiting = true})
+    for _, peer in ipairs(spectators) do peer:send(message) end
+end
+
 -- The module table: start / stop / is_running / update.
 local Server = {}
 
@@ -116,7 +186,10 @@ local Server = {}
 -- votes, announces "new_game" to both and deals the first round.
 local function start_new_match()
     game = Game(player1, player2, ServerDeck())
+    game.spectate_listener = send_to_spectators
     rematch_state = nil
+
+    send_to_spectators({type = "spec_new_game"})
 
     local message = json.encode({
         type = "new_game",
@@ -127,6 +200,32 @@ local function start_new_match()
     player2:send(message)
 
     game:start_game()
+end
+
+-- Returns the message that shows the table to spectators now: the snapshot of the running game, or "waiting"
+-- when there is none.
+local function build_spectator_message()
+    if game == nil then return json.encode({type = "spectate_state", waiting = true}) end
+
+    return json.encode(game:get_spectator_view(config.spectators_see_all == true))
+end
+
+
+-- True when `peer` is one of the spectators.
+local function is_spectator(peer)
+    for _, spectator in ipairs(spectators) do
+        if spectator == peer then return true end
+    end
+
+    return false
+end
+
+-- Takes `peer` in as a spectator: it is told so (and whether it sees all the cards) and gets the table.
+local function add_spectator(peer)
+    table.insert(spectators, peer)
+
+    peer:send(json.encode({type = "spectator", sees_all = config.spectators_see_all == true}))
+    peer:send(build_spectator_message())
 end
 
 -- Handles "rematch_response" from `peer`; only meaningful once the match is over. "No" disconnects that
@@ -155,6 +254,7 @@ local function handle_rematch_response(peer, wants_rematch)
         player2 = nil
         game = nil
         rematch_state = nil
+        send_waiting_to_spectators()
         return
     end
 
@@ -166,10 +266,17 @@ local function handle_rematch_response(peer, wants_rematch)
     end
 end
 
--- A peer's connection ended. If it was a player, the other one wins by forfeit ("game_over" with
--- opponent_disconnected) or, when the match was already over, is told that no rematch will happen.
--- The Game is dropped and the remaining player moves to seat 1.
+-- A peer's connection ended. A spectator just leaves. If it was a player, the other one wins by forfeit
+-- ("game_over" with opponent_disconnected) or, when the match was already over, is told that no rematch will
+-- happen. The Game is dropped and the remaining player moves to seat 1.
 local function handle_disconnect(peer)
+    for i, spectator in ipairs(spectators) do
+        if spectator == peer then
+            table.remove(spectators, i)
+            return
+        end
+    end
+
     local was_player1 = (peer == player1)
     local was_player2 = (peer == player2)
 
@@ -194,6 +301,7 @@ local function handle_disconnect(peer)
 
     game = nil
     rematch_state = nil
+    send_waiting_to_spectators()
 
     if was_player1 then
         player1 = player2
@@ -208,6 +316,11 @@ end
 local function handle_message(peer, data)
     local ok, message = pcall(json.decode, data)
     if not ok or type(message) ~= "table" or type(message.type) ~= "string" then return end
+
+    if is_spectator(peer) then
+        if message.type == "spectate_request" then peer:send(build_spectator_message()) end
+        return
+    end
 
     if peer ~= player1 and peer ~= player2 then return end
 
@@ -235,8 +348,9 @@ local function handle_message(peer, data)
     end
 end
 
--- Dispatches one ENet event: "connect" takes the first free seat (a third client is rejected), "receive"
--- goes to handle_message, "disconnect" to handle_disconnect. Starts a match as soon as both seats are full.
+-- Dispatches one ENet event: "connect" takes the first free seat (a third client becomes a spectator when
+-- config.allow_spectators is on and there is room, else it is rejected), "receive" goes to handle_message,
+-- "disconnect" to handle_disconnect. Starts a match as soon as both seats are full.
 local function handle_event(event)
     if event.type == "connect" then
         print("Player connected:", event.peer)
@@ -244,6 +358,9 @@ local function handle_event(event)
             player1 = event.peer
         elseif player2 == nil then
             player2 = event.peer
+        elseif config.allow_spectators and #spectators < config.max_spectators then
+            print("Spectator connected:", event.peer)
+            add_spectator(event.peer)
         else
             print("Rejecting extra connection:", event.peer)
             event.peer:disconnect()
@@ -322,6 +439,7 @@ function Server.stop()
     for _, peer in ipairs({player1 or false, player2 or false}) do
         if peer then pcall(peer.disconnect_now, peer) end
     end
+    for _, peer in ipairs(spectators) do pcall(peer.disconnect_now, peer) end
 
     if host ~= nil then
         pcall(host.flush, host)
@@ -334,6 +452,7 @@ function Server.stop()
     player2 = nil
     game = nil
     rematch_state = nil
+    spectators = {}
 end
 
 -- True between start() (or start_local()) and stop().

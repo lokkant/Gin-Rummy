@@ -27,6 +27,14 @@ local config = {
     idle_loss_delay = 1,
     -- Points the opponent gets when the round is lost by waiting.
     timeout_penalty = 10,
+    -- Whether more people than the two players may join the game as spectators (they watch, they can not
+    -- move) and what they see: all the cards of both players (spectators_see_all = true; a spectator could
+    -- tell a player the cards of the opponent, which is cheating) or only what lies on the table (the
+    -- hands are face down). The host chooses on the host screen; the server reads them when somebody joins.
+    allow_spectators = false,
+    spectators_see_all = false,
+    -- The most spectators one server takes.
+    max_spectators = 8,
     -- Longest wait, in seconds, for the client's "turn_started" before the clock starts anyway (so that a
     -- client that never answers can't stop the game).
     turn_ack_wait = 20,

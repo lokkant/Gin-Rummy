@@ -1,8 +1,9 @@
--- The "Host a game" screen (client): the host picks the port and sets with sliders how many seconds each
--- phase of a turn lasts. START SERVER then starts the game server inside this program with those times and
--- enters the room as a normal player; the game scene shows the address the other player must use. The
--- atmosphere (horror, standard or unicorn) is not the host's business: every player picks their own in the
--- settings; the labels here say nothing of any one atmosphere.
+-- The "Host a game" screen (client): the host picks the port, sets with sliders how many seconds each phase
+-- of a turn lasts and decides whether more people may join as spectators (and what they see). START SERVER
+-- then starts the game server inside this program with those settings and enters the room as a normal
+-- player; the game scene shows the address the other player must use. The atmosphere (horror, standard or
+-- unicorn) is not the host's business: every player picks their own in the settings; the labels here say
+-- nothing of any one atmosphere.
 
 local love = require "love"
 local config = require "config"
@@ -36,6 +37,12 @@ local TIMES = {
     {key = "idle_loss_delay", label = "Round is lost after the crack (s)", min = 0, max = MAX_TIME}
 }
 
+-- The rows of the spectators section (see client/form.lua): a check box "allow spectators" and a choice of
+-- what they see; the choice is used only while the check box is on, and a warning shows when they would see
+-- all the cards (a spectator could tell a player the cards of the opponent).
+local SPECTATOR_WARNING_FIRST = "Warning: a spectator who sees all cards"
+local SPECTATOR_WARNING_SECOND = "can tell them to a player (cheating)"
+
 local title_font
 local label_font
 local field_font
@@ -46,7 +53,8 @@ local settings_form
 local message
 local port_text = tostring(DEFAULT_PORT)
 
--- Builds the rows of the form: the port and a slider for each of TIMES, at the host's own value.
+-- Builds the rows of the form: the port, a slider for each of TIMES at the host's own value and the
+-- spectator settings.
 local function build_rows()
     local rows = {
         {kind = "number", key = "port", label = "Port", text = port_text, min = 1, max = 65535,
@@ -60,6 +68,21 @@ local function build_rows()
         table.insert(rows, {kind = "slider", key = time.key, label = time.label, value = value,
                             min = time.min, max = time.max, integer = true, unit = " s"})
     end
+
+    -- Returns true while spectators are allowed and would see all the cards.
+    local function is_cheating_possible(self)
+        return form.get_value(self, "allow_spectators") == true and
+               form.get_value(self, "spectators_see_all") == true
+    end
+
+    table.insert(rows, {kind = "header", label = "Spectators"})
+    table.insert(rows, {kind = "checkbox", key = "allow_spectators", label = "Allow spectators",
+                        value = config.allow_spectators == true})
+    table.insert(rows, {kind = "choice", key = "spectators_see_all", label = "Spectators see",
+                        enabled_by = "allow_spectators", index = config.spectators_see_all and 2 or 1,
+                        choices = {{value = false, text = "TABLE ONLY"}, {value = true, text = "ALL CARDS"}}})
+    table.insert(rows, {kind = "warning", label = SPECTATOR_WARNING_FIRST, is_shown = is_cheating_possible})
+    table.insert(rows, {kind = "warning", label = SPECTATOR_WARNING_SECOND, is_shown = is_cheating_possible})
 
     return rows
 end
@@ -116,6 +139,8 @@ local function start_server()
     for _, time in ipairs(TIMES) do
         times[time.key] = values[time.key]
     end
+    times.allow_spectators = values.allow_spectators
+    times.spectators_see_all = values.spectators_see_all
 
     server_config.reset()
     server_config.apply(times)

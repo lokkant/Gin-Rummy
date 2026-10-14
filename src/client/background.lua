@@ -16,8 +16,8 @@ local background = {}
 -- The recording of each atmosphere (a missing file means silence there): file, and gain (a share of the full
 -- volume; recordings differ in loudness).
 local TRACKS = {
-    standard = {file = "assets/sounds/standard_background.mp3", gain = 0.5},
-    unicorn = {file = "assets/sounds/unicorn_backgorund.mp3", gain = 0.5}
+    standard = {file = "assets/sounds/standard_background.mp3", gain = 0.3},
+    unicorn = {file = "assets/sounds/unicorn_backgorund.mp3", gain = 0.3}
 }
 
 -- Seconds of the end of a recording that are faded into its beginning to make the loop (it is as much

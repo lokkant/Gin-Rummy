@@ -234,6 +234,7 @@ function Scene.update(dt)
                              state.selected_card, layout.get_card_return_speed())
     state.opponent_hand:update(dt, layout.get_card_speed(), state.dragging_card, state.hovered_card)
     state.deck:update(dt, mx, my)
+    state.deck:set_count(state.stock_count)
     state.discard_pile:update(dt, mx, my)
 
     state.animations:update(dt)

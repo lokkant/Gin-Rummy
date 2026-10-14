@@ -15,6 +15,9 @@ local sounds = require "client/sounds"
 
 local messages = {}
 
+-- The cards in a full stock.
+messages.STOCK_SIZE = 52
+
 -- Seconds of suspense after the knocking card has landed, before the layoff / result messages are shown.
 local KNOCK_PAUSE_DURATION = 2
 -- Seconds the round result banner stays on screen; it blocks the queue, so the next deal waits for it.
@@ -32,6 +35,14 @@ local OPPONENT_MOVES = {
     opponent_place_card_to_discard_pile = true,
     knock_discard = true
 }
+-- The messages in which the opponent takes a card: the next move of theirs is held back until the taken card
+-- has reached the hand and OPPONENT_STEP_PAUSE seconds have passed, so a draw and the discard that follows
+-- never fly at the same time (they arrive together when they were queued behind a banner or a deal).
+local OPPONENT_DRAWS = {
+    opponent_get_card_from_deck = true,
+    opponent_get_card_from_discard_pile = true
+}
+local OPPONENT_STEP_PAUSE = 0.6
 
 -- Shallow copy of a table's fields; used to clone the reference card back.
 local function copy(original)
@@ -153,11 +164,10 @@ local function repair_pile(state, names)
 end
 
 -- Cleans the table for the next round (or game): hands, pile and flags, and a pending result banner.
--- `message` is the new_round / new_game message; its `time_factor` says how much shorter the turn timer
--- limits are in this round, and the limits of the last round no longer apply.
-local function reset_table(state, message)
-    state.time_factor = message.time_factor or 1
-    state.turn_limits = nil
+-- The turn clocks of the last round no longer run.
+local function reset_table(state)
+    state.opponent_limits = nil
+    state.opponent_idle = 0
     state.dragging_card = nil
     state.pressed_card = nil
     state.taken_from_discard = nil
@@ -169,6 +179,7 @@ local function reset_table(state, message)
     state.animations:cancel("round_result")
     state.round_result = nil
     state.deal_cards_left = DEAL_CARDS
+    state.stock_count = messages.STOCK_SIZE
     state.is_deal_pause_due = true
 end
 
@@ -216,13 +227,20 @@ end
 -- One function per message type: handlers[type](state, message). Message fields: see server.lua.
 local handlers = {}
 
+-- The server took us in as a spectator (the game has its two players already, the host allowed spectators):
+-- the spectate scene shows the table and keeps the connection.
+function handlers.spectator()
+    SceneManager.switch("spectate")
+end
+
 -- Our turn begins: forget the card taken from the discard pile last turn and allow a new draw request.
 function handlers.is_my_turn(state, message)
     -- we move first: nothing of the opponent's has to wait for the deal
     if message.answer then state.is_deal_pause_due = false end
 
     state.turn_timer = message.limits and {elapsed = 0, limits = message.limits} or nil
-    state.turn_limits = message.limits
+    state.opponent_limits = nil
+    state.opponent_idle = 0
     state.taken_from_discard = nil
     state.draw_requested = false
     state.is_my_turn = message.answer
@@ -243,14 +261,23 @@ function handlers.is_my_turn(state, message)
     end
 end
 
+-- The server started the clock of the opponent's turn (their client has shown them the turn): their stress
+-- runs from now on with these limits, until they move, or the round ends or it is our turn.
+function handlers.opponent_turn_started(state, message)
+    state.opponent_limits = message.limits
+    state.opponent_idle = 0
+end
+
 -- The face-up card that starts the round appears on the discard pile.
 function handlers.update_discard_pile(state, message)
     state.discard_pile:add_card(get_card(message.card))
+    state.stock_count = math.max(0, state.stock_count - 1)
 end
 
 -- The opponent took a face-down card from the stock.
 function handlers.opponent_get_card_from_deck(state)
     add_opponent_card(state, state.deck:get_position())
+    state.stock_count = math.max(0, state.stock_count - 1)
     state.deal_cards_left = math.max(0, (state.deal_cards_left or 0) - 1)
 end
 
@@ -286,6 +313,7 @@ function handlers.get_card_from_deck(state, message)
     state.draw_requested = false
     state.player_hand:add_card(card)
     sounds.play_card(1)
+    state.stock_count = math.max(0, state.stock_count - 1)
     state.deal_cards_left = math.max(0, (state.deal_cards_left or 0) - 1)
 
     -- a game step: the turn timer starts again
@@ -299,6 +327,8 @@ function handlers.sync(state, message)
     repair_hand(state, message.your_hand or {})
     repair_opponent_hand(state, message.opponent_cards or #state.opponent_hand.cards)
     repair_pile(state, message.discard_pile or {})
+    state.stock_count = math.max(0, messages.STOCK_SIZE - #state.player_hand.cards -
+                                 #state.opponent_hand.cards - #(message.discard_pile or {}))
 
     state.is_my_turn = message.is_my_turn == true
     state.draw_requested = false
@@ -320,7 +350,7 @@ handlers.knock_discard = handle_knock_discard
 
 -- A new round starts: clear the table; the cards of the deal follow as separate messages.
 function handlers.new_round(state, message)
-    reset_table(state, message)
+    reset_table(state)
 end
 
 -- Someone knocked without gin: both players switch to the layoff scene (the message says which role we
@@ -381,6 +411,8 @@ function handlers.round_result(state, message)
     state.my_total_score = message.your_total_score
     state.opponent_total_score = message.opponent_total_score
     state.is_my_turn = false
+    state.opponent_limits = nil
+    state.opponent_idle = 0
 end
 
 -- The match ended: show the end screen with the rematch question. If the opponent disconnected there is
@@ -409,7 +441,7 @@ end
 -- A new match starts (first game or accepted rematch): reset the table, scores and end screen. A pending
 -- "leave" is cancelled.
 function handlers.new_game(state, message)
-    reset_table(state, message)
+    reset_table(state)
     state.is_paused = false
     state.is_game_over = false
     state.game_over_info = nil
@@ -469,6 +501,26 @@ local function are_hands_settled(state)
     return true
 end
 
+-- Blocks the queue until the cards of the opponent's hand are at rest and OPPONENT_STEP_PAUSE seconds have
+-- passed (the pause also gives a card that has just been added the frame it needs to start moving).
+local function hold_for_opponent_card(state)
+    local remaining = OPPONENT_STEP_PAUSE
+
+    state.animations:add({
+        blocking = true,
+        step = function(dt)
+            remaining = remaining - dt
+            if remaining > 0 then return false end
+
+            for _, card in ipairs(state.opponent_hand.cards) do
+                if not card.is_active then return false end
+            end
+
+            return true
+        end
+    })
+end
+
 -- Handles at most one queued message per frame, and only while no blocking animation is running. This is
 -- what puts the server's bursts of messages in order with the animations. When the opponent moves first
 -- after a deal (a computer opponent does not wait for our screen), its first move is held back until the
@@ -505,7 +557,12 @@ function messages.process_next(state)
             end)
         end, {blocking = true})
     else
+        -- the deal also uses these messages: only a draw after it is followed by a pause
+        local is_draw = OPPONENT_DRAWS[message.type] and (state.deal_cards_left or 0) == 0
+
         handle(state, message)
+
+        if is_draw then hold_for_opponent_card(state) end
     end
 end
 

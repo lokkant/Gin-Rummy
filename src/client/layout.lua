@@ -38,12 +38,19 @@ local ARRANGE_BUTTON_GAP = 14
 -- X of the left edge of the stock pile.
 layout.DECK_X = 100
 
+-- The stock looks thinner as it runs out: the pictures start at 21 cards (the full one above that), at 11,
+-- cards and 1 card on.
+local DECK_FULL_FROM = 21
+local DECK_MEDIUM_FROM = 11
+local DECK_LOW_FROM = 4
+
 -- Textures are loaded once and shared by every game; nil until first needed.
 local textures
 
--- Loads (once) and returns the shared textures: back (face-down card), card_slot (empty discard pile) and
--- deck. The card back is smoothed when scaled; the pixel-art slot and stock use nearest filtering to
--- stay crisp.
+-- Loads (once) and returns the shared textures: back (face-down card), card_slot (empty discard pile),
+-- deck (a full stock) and deck_states (the thinner stock pictures with the number of cards from which each
+-- is used, most cards first, see Deck). The card back is smoothed when scaled; the pixel-art slot and
+-- stock use nearest filtering to stay crisp.
 local function get_textures()
     if textures == nil then
         textures = {
@@ -51,6 +58,13 @@ local function get_textures()
             card_slot = love.graphics.newImage("assets/card_slot.png"),
             deck = love.graphics.newImage("assets/deck.png")
         }
+
+        textures.deck_states = {
+            {DECK_MEDIUM_FROM, love.graphics.newImage("assets/deck_medium.png")},
+            {DECK_LOW_FROM, love.graphics.newImage("assets/deck_low.png")},
+            {1, love.graphics.newImage("assets/deck_last.png")}
+        }
+        for _, state in ipairs(textures.deck_states) do state[2]:setFilter("nearest", "nearest") end
 
         textures.back:setFilter("linear", "linear")
         textures.card_slot:setFilter("nearest", "nearest")
@@ -122,7 +136,10 @@ function layout.create(state)
     local loaded = get_textures()
     local card_scale = layout.card_scale()
 
-    state.deck = Deck(layout.DECK_X, 0, loaded.deck, card_scale, card_scale)
+    local deck_states = {{DECK_FULL_FROM, loaded.deck}}
+    for _, deck_state in ipairs(loaded.deck_states) do table.insert(deck_states, deck_state) end
+
+    state.deck = Deck(layout.DECK_X, 0, loaded.deck, card_scale, card_scale, deck_states)
     state.discard_pile = DiscardPile(0, 0, loaded.card_slot, card_scale, card_scale)
     state.player_hand = PlayerHand(0, 0)
     state.opponent_hand = OpponentHand(0, 0)
