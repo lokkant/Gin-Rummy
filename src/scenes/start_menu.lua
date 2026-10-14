@@ -64,7 +64,7 @@ function Scene.load()
     settings_panel.close()
 
     if font == nil then
-        title_font = love.graphics.newFont("ArchivoBlack-Regular.ttf", 64)
+        title_font = love.graphics.newFont("Isometra-Regular.ttf", 64)
         font = love.graphics.newFont("ArchivoBlack-Regular.ttf", 24)
         label_font = love.graphics.newFont("ArchivoBlack-Regular.ttf", 18)
     end
@@ -164,7 +164,7 @@ function Scene.draw()
 
     love.graphics.setColor(1, 1, 1, 1)
     love.graphics.setFont(title_font)
-    love.graphics.printf("GIN RUMMY", 0, rects.play.y - 100, w, "center")
+    love.graphics.printf("GIN RUMMY", 0, rects.play.y - 150, w, "center")
 
     love.graphics.setFont(font)
     ui.draw_button(rects.play, "PLAY VS COMPUTER", GREEN)
