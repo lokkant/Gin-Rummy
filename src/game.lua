@@ -222,12 +222,13 @@ function Game(player1, player2, deck)
         end
     end
 
-    -- The turn timer limits in seconds from the last game step (config.lua): the eye gets red from
-    -- fade_start to fade_full, the glass cracks at crack, and at timeout the round is lost. Each moment is
-    -- counted from the one before it (config.lua), so they can never get out of step.
+    -- The turn timer limits in seconds from the last game step (config.lua): the stress (the eye getting red)
+    -- grows from fade_start to fade_full, the glass cracks when it is at its highest (crack is the same
+    -- moment as fade_full), and at timeout the round is lost. Each moment is counted from the one before it
+    -- (config.lua), so they can never get out of step.
     local function get_idle_limits()
         local fade_full = config.idle_warning_start + config.idle_warning_full_delay
-        local crack = fade_full + config.idle_crack_delay
+        local crack = fade_full
 
         -- Later rounds shorten every limit by the same factor.
         local factor = self.time_factor

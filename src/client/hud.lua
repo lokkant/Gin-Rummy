@@ -16,10 +16,14 @@ local sounds = require "client/sounds"
 local watchers = require "client/horror/watchers"
 local ambience = require "client/horror/ambience"
 local lamp = require "client/standard/lamp"
+local unicorn = require "client/unicorn/unicorn"
+local neigh = require "client/unicorn/neigh"
+local atmosphere = require "client/atmosphere"
 local hum = require "client/standard/hum"
 local felt = require "client/felt"
 local horror = require "client/horror"
 local config = require "config"
+local horror_config = require "client/horror/config"
 
 local hud = {}
 
@@ -59,6 +63,7 @@ function hud.load(state)
     state.spotlight = {turn = 0.5, open = 1}
     state.eye = eye.create()
     state.lamp = lamp.create()
+    state.unicorn = unicorn.create()
     state.impatience = impatience.create()
     state.watchers = watchers.create()
     -- opponent_idle: seconds the opponent has taken for their move so far (0 outside their turn);
@@ -71,6 +76,7 @@ function hud.load(state)
     sounds.load()
     ambience.load()
     hum.load()
+    neigh.load()
 end
 
 -- Whose turn the light shows: "me", "opponent" or nil when nobody's (before the match, while a round
@@ -104,8 +110,8 @@ local function get_opponent_stress(state)
 end
 
 -- Per frame in the opponent's turn: returns the openness the eye peeks with, or nil while it stays shut.
--- After a random wait (config.eye_peek_interval_min.._max, counted in the opponent's turns only) it opens a
--- slit for config.eye_peek_duration seconds.
+-- After a random wait (horror_config.eye_peek_interval_min.._max, counted in the opponent's turns only) it
+-- opens a slit for horror_config.eye_peek_duration seconds.
 local function update_eye_peek(state, dt, is_opponents_turn)
     local peek = state.eye_peek
 
@@ -116,19 +122,19 @@ local function update_eye_peek(state, dt, is_opponents_turn)
 
     if peek.remaining > 0 then
         peek.remaining = peek.remaining - dt
-        return config.eye_peek_openness
+        return horror_config.eye_peek_openness
     end
 
     if peek.wait == nil then
-        peek.wait = config.eye_peek_interval_min +
-                    love.math.random() * (config.eye_peek_interval_max - config.eye_peek_interval_min)
+        peek.wait = horror_config.eye_peek_interval_min +
+                    love.math.random() * (horror_config.eye_peek_interval_max - horror_config.eye_peek_interval_min)
     end
 
     peek.wait = peek.wait - dt
     if peek.wait <= 0 then
         peek.wait = nil
-        peek.remaining = config.eye_peek_duration
-        return config.eye_peek_openness
+        peek.remaining = horror_config.eye_peek_duration
+        return horror_config.eye_peek_openness
     end
 
     return nil
@@ -168,6 +174,7 @@ function hud.update(state, dt)
     -- grow until the glass cracks; the hum gets louder with the stress.
     ambience.update_heartbeat(dt, state.impatience.stress, state.impatience.crack == nil)
     hum.update(dt, state.impatience.stress, state.impatience.crack == nil)
+    neigh.update(state.impatience.stress, state.impatience.crack == nil)
     ambience.update_opponent_heartbeat(dt, opponent_stress, side == "opponent")
 
     -- Faint hum that comes and goes (it fades away while we hesitate), and the rare rustle and knock from
@@ -181,7 +188,9 @@ function hud.update(state, dt)
     state.eye.stress = state.impatience.stress
 
     -- The eye (horror mode) follows the cursor in our turn; in the opponent's turn it sleeps, except for a
-    -- rare short peek (a slit, looking up at their cards). The lamp (standard mode) burns in our turn.
+    -- rare short peek (a slit, looking up at their cards). The lamp (standard mode) burns in our turn. The
+    -- unicorn (unicorn mode) does its scenes, and watches an hourglass run out while we take too long and the
+    -- glass has not cracked yet (the worry is our stress).
     local is_awake = side == "me"
     local peek_openness = update_eye_peek(state, dt, side == "opponent")
 
@@ -190,6 +199,8 @@ function hud.update(state, dt)
     eye.update(state.eye, dt, is_awake, mouse_x, mouse_y, center.x, center.y, eye.get_pixel_size(),
                peek_openness)
     lamp.update(state.lamp, dt, is_awake, state.impatience.stress, side == "opponent")
+    local worry = (state.is_my_turn and state.impatience.crack == nil) and state.impatience.stress or 0
+    unicorn.update(state.unicorn, dt, is_awake, worry)
 
     -- Cards sway more; our own stress adds to it, and the opponent's hand gets restless while they take
     -- long: the cards twitch more and the fan spreads.
@@ -221,13 +232,16 @@ function hud.draw_cracks(state)
     impatience.draw(state.impatience, center.x, center.y)
 end
 
--- Draws the centrepiece of the table, to the right of its centre: the eye in the horror mode, the lamp in
--- the standard mode.
+-- Draws the centrepiece of the table, to the right of its centre: the eye in the horror atmosphere, the lamp
+-- in the standard one, the unicorn in the unicorn one.
 function hud.draw_centerpiece(state)
     local center = state.layout.eye_center
+    local mode = atmosphere.get()
 
-    if horror.is_master_on() then
+    if mode == "horror" then
         eye.draw(state.eye, center.x, center.y, eye.get_pixel_size())
+    elseif mode == "unicorn" then
+        unicorn.draw(state.unicorn, center.x, center.y, unicorn.get_pixel_size())
     else
         lamp.draw(state.lamp, center.x, center.y, lamp.get_pixel_size())
     end

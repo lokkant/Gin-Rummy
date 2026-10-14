@@ -39,8 +39,9 @@
 --                                                          your turn starts (draw phase); limits =
 --                                                          {fade_start, fade_full, crack, timeout}: seconds
 --                                                          without a game step after which the eye turns
---                                                          red / is fully red / the screen cracks / the
---                                                          round is lost (see config.lua); hand = your
+--                                                          red / is fully red and the screen cracks (crack
+--                                                          equals fade_full) / the round is lost (see
+--                                                          config.lua); hand = your
 --                                                          cards (names) and opponent_cards = how many the
 --                                                          opponent holds: the client compares them with
 --                                                          its view and repairs it if they differ

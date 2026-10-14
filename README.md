@@ -18,8 +18,8 @@ Run the program without arguments for the game. More options exist:
 
 ## Controls
 
-- In the horror mode the mouse cursor is a small eye that shuts while you hold a mouse button (SETTINGS
-  can bring the standard arrow back).
+- In the horror mode the mouse cursor is a small eye that shuts while you hold a mouse button, in the unicorn
+  mode it is a unicorn horn (SETTINGS can bring the standard arrow back).
 - A card under the cursor grows a little; a card you drag grows more, leans the way you pull it (the faster,
   the more, up to a limit) and is drawn above everything else.
 - Click a card to pick it: it stays lifted until you click it again (or another card). A click on the discard
@@ -30,8 +30,13 @@ Run the program without arguments for the game. More options exist:
   Any change of the hand (drawing, discarding) puts the pick back.
 - The button under KNOCK (and the right mouse button) shows the next of the equally good meld arrangements.
 - **SETTINGS** (start menu and pause menu): fullscreen, the old-television effect, card shadows, sound mode
-  and volumes, and the atmosphere: horror (an eye, a heartbeat, unsettling effects) or standard (a lamp that
-  burns in your turn and hums louder the longer you take, an ordinary mouse cursor). They are saved in `settings.json` in the save
+  and volumes, and the atmosphere: horror (an eye, a heartbeat, unsettling effects), standard (a lamp that
+  burns in your turn and hums louder the longer you take, an ordinary mouse cursor) or unicorn (a pink table
+  over which rainbows crawl like snakes, in the menus too, a pink and violet unicorn with three stars on its
+  thigh that sleeps in the opponent's turn and in yours does things of its own: grazes, thinks of a rainbow,
+  plays with a butterfly, sniffs a flower or draws a card suit in the air with its horn, and watches an
+  hourglass of sparkles run out when you take too long and the glass has not cracked yet; a unicorn horn
+  instead of the mouse arrow and a neigh once when your time is running out). They are saved in `settings.json` in the save
   directory and kept between runs; **RESET TO DEFAULTS** puts everything back.
 - In the layoff screen click a card to pick it and click a meld to lay the card on it (or drag it there).
 
@@ -56,19 +61,23 @@ For the game to work, users and the server must be able to reach each other.
 
 ## Settings
 
-The tunable numbers are in `src/config.lua`: the turn timer (when the eye starts to turn red, when it is fully
-red, when the screen cracks, when the round is lost by waiting and how many points the opponent gets for it)
-and a few visual values. The values in the file are small, for debugging. To change them without rebuilding,
-create a file `user_config.lua` in the game's save directory that returns a table with the keys to change,
-for example `return {idle_warning_start = 20, idle_warning_full_delay = 25, idle_loss_delay = 5}` (the eye turns
-red from 20 s, is fully red at 45 s, the glass cracks at 46 s and the round is lost at 51 s). The server enforces the timeout and sends
-the numbers to the clients, so the settings of the player who hosts the game count.
+The tunable numbers are in `src/config.lua`: the turn timer (when the stress of the player starts to grow, when
+it is at its highest - and at that very moment the glass cracks - when the round is lost by waiting and how
+many points the opponent gets for it) and a few common values. The numbers of the horror atmosphere are in
+`src/client/horror/config.lua`. The values in the files are small, for debugging. To change them without
+rebuilding, create a file `user_config.lua` in the game's save directory that returns a table with the keys to
+change (of either file), for example
+`return {idle_warning_start = 20, idle_warning_full_delay = 25, idle_loss_delay = 5}` (the stress starts to
+grow at 20 s, is at its highest and the glass cracks at 45 s, and the round is lost at 50 s). The server
+enforces the timeout and sends the numbers to the clients, so the settings of the player who hosts the game
+count.
 
 ### Server settings
 
-When you host a game the **HOST A GAME** screen lets you set the port and, with four sliders, the time each
-phase of a turn lasts (the eye or the lamp starts to warn, it gets stronger, the glass cracks, the round is
-lost). Those four are all a host can change on the screen; the other numbers of `src/config.lua` can be
+When you host a game the **HOST A GAME** screen lets you set the port and, with three sliders, the time each
+phase of a turn lasts (when the tension starts to grow - the eye reddens, the lamp hums louder, the unicorn
+watches the sand run -, after how long more the glass cracks, and how long after the crack the round is
+lost). Those three are all a host can change on the screen; the other numbers of `src/config.lua` can be
 changed with `user_config.lua` (see above). A dedicated server (`love . --server --port 6789`) uses
 `config.lua` and `user_config.lua` of the machine that runs it. The settings only count on the machine that
 runs the server. The atmosphere (horror or standard) is not a server setting: every player picks their own in SETTINGS, and the
@@ -79,9 +88,9 @@ lamp hum, glass, invalid moves - or none, and the volumes) and MAIN MENU. The ca
 
 ### Unsettling effects
 
-The creepy extras are in the "Unsettling effects" block of `src/config.lua`; they work at any stage of the
-game (for debugging) and each has its own switch. `horror_enabled = false` (the standard atmosphere, the
-player's own choice in SETTINGS) turns all of them off and `horror_intensity` (0..1) scales them. `darkness_unlit` sets how dark the part without light is. In the game and the layoff scene the table is never evenly lit: the light follows the turn and both players' sides are lit when all cards are open (round result, end of the match, layoff), with the corners always dark. The menus have the plain cloth. Barely visible pairs of
+The creepy extras are in `src/client/horror/config.lua`; they work at any stage of the game (for debugging) and
+each has its own switch. They are on in the horror atmosphere only (the player's own choice in SETTINGS) and
+`horror_intensity` (0..1) scales them. `darkness_unlit` sets how dark the part without light is. In the game and the layoff scene the table is never evenly lit: the light follows the turn and both players' sides are lit when all cards are open (round result, end of the match, layoff), with the corners always dark. The menus have the plain cloth. Barely visible pairs of
 eyes in the dark half (`watchers_*`), a faint hum that comes and goes and muffled opponent sounds (`ambient_*`, `room_reverb`), a very rare
 muffled knock (`knock_*`),
 a rare phantom card rustle (`phantom_*`), kings and queens that glance at the cursor (`face_gaze_*`),

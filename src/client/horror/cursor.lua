@@ -1,13 +1,10 @@
 -- The mouse cursor of the horror mode (client side): a small pixel-art eye instead of the arrow. It looks
 -- straight at the player and shuts while a mouse button is held down (a quick click is a blink: it stays
 -- shut for at least MIN_CLOSED_TIME). It is drawn pixel by pixel into a tiny image and enlarged with the
--- nearest filter, like the big eye (client/horror/eye.lua) and the card art. The ordinary system cursor is
--- hidden while the eye is shown (the settings screen can bring the arrow back). main.lua calls update
--- every frame, press and release at the mouse buttons and draw last, over everything (the picture goes
--- through the screen effect with the rest).
+-- nearest filter, like the big eye (client/horror/eye.lua) and the card art. client/cursor.lua decides when
+-- the eye is shown (it also hides the system cursor) and passes the mouse buttons and the frames on.
 
 local love = require "love"
-local horror = require "client/horror"
 local layout = require "client/layout"
 
 local cursor = {}
@@ -48,10 +45,9 @@ local TRANSPARENT = {0, 0, 0, 0}
 local openness = 1
 local held_buttons = {}
 local closed_time_left = 0
--- The image data and the image that shows it (made once), and the last state of the system cursor.
+-- The image data and the image that shows it (made once).
 local data
 local image
-local is_system_cursor_hidden = false
 
 -- A mouse button went down: the eye shuts and stays shut while any button is held.
 function cursor.press(button)
@@ -74,18 +70,8 @@ function cursor.get_openness()
     return openness
 end
 
--- Whether the player wants the themed cursor (the eye) rather than the standard arrow: the choice of the
--- settings screen. The eye only shows in the horror mode anyway.
-cursor.is_themed = true
-
--- True while the eye replaces the arrow: the unsettling effects are on and the player did not ask for the
--- standard cursor.
-function cursor.is_active()
-    return cursor.is_themed and horror.is_master_on()
-end
-
 -- Per frame (dt in seconds): moves the lid (down while a button is held or the minimum time has not passed,
--- else up) and hides or shows the system cursor to match the mode (it is only set when it changes).
+-- else up).
 function cursor.update(dt)
     closed_time_left = math.max(0, closed_time_left - dt)
 
@@ -93,13 +79,6 @@ function cursor.update(dt)
         openness = math.max(0, openness - CLOSE_SPEED * dt)
     else
         openness = math.min(1, openness + OPEN_SPEED * dt)
-    end
-
-    local should_hide = cursor.is_active()
-
-    if should_hide ~= is_system_cursor_hidden then
-        is_system_cursor_hidden = should_hide
-        love.mouse.setVisible(not should_hide)
     end
 end
 
@@ -149,12 +128,9 @@ local function paint(openness)
     end
 end
 
--- Draws the eye with its centre at the mouse position (the point that clicks), over everything. Draws
--- nothing when the eye is not in use or the mouse is not over the window. Leaves the colour white and the
--- shader off.
+-- Draws the eye with its centre at the mouse position (the point that clicks). Leaves the colour white and
+-- the shader off.
 function cursor.draw()
-    if not cursor.is_active() or not love.window.hasMouseFocus() then return end
-
     if image == nil then
         data = love.image.newImageData(WIDTH, HEIGHT)
         image = love.graphics.newImage(data)

@@ -5,11 +5,11 @@
 -- two recordings that play together (the buzz and, under it, the quieter crackle of the lamp). Each is
 -- played through its own looping source so that the volume can follow the stress every frame; the sound
 -- mode of client/sounds.lua still applies (the kind "lamp_hum" is one of the essential sounds). Updated
--- every frame by client/hud.lua; only in the standard mode (not the horror mode).
+-- every frame by client/hud.lua; only in the standard atmosphere.
 
 local love = require "love"
 local config = require "config"
-local horror = require "client/horror"
+local atmosphere = require "client/atmosphere"
 local sounds = require "client/sounds"
 
 local hum = {}
@@ -173,7 +173,7 @@ end
 -- and high at the end. It follows that smoothly and fades away when it is not wanted. Both layers get the
 -- same volume (the second is quieter because it was made to a lower level).
 function hum.update(dt, stress, is_active)
-    local is_wanted = is_active and stress > 0 and not horror.is_master_on() and config.sound_volume > 0 and
+    local is_wanted = is_active and stress > 0 and atmosphere.get() == "standard" and config.sound_volume > 0 and
                       hum.volume > 0 and sounds.is_allowed("lamp_hum")
 
     local curve = math.min(1, math.max(0, stress)) ^ STRESS_POWER

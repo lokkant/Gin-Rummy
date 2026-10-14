@@ -256,7 +256,7 @@ function love.update(dt)
 
     -- the headless server has no graphics (and no mouse) to show a cursor on
     if love.graphics then
-        require("client/horror/cursor").update(dt)
+        require("client/cursor").update(dt)
     end
 end
 
@@ -275,7 +275,7 @@ function love.draw()
     end
 
     draw_transition()
-    require("client/horror/cursor").draw()
+    require("client/cursor").draw()
 
     crt.end_frame()
 end
@@ -285,7 +285,7 @@ end
 -- change; mousereleased is not blocked, so a drag that began before the wipe can still end.
 function love.mousepressed(x, y, button)
     -- the eye cursor shuts while a button is held, even one that the scene never gets
-    require("client/horror/cursor").press(button)
+    require("client/cursor").press(button)
 
     if transition.active then return end
 
@@ -299,7 +299,7 @@ end
 
 -- Mouse release; forwarded even during a wipe (see above).
 function love.mousereleased(x, y, button)
-    require("client/horror/cursor").release(button)
+    require("client/cursor").release(button)
 
     local scene = SceneManager.scenes[SceneManager.current_scene]
 
@@ -358,7 +358,7 @@ end
 -- eye cursor forgets the held buttons.
 function love.focus(has_focus)
     if not has_focus and love.graphics then
-        require("client/horror/cursor").release_all()
+        require("client/cursor").release_all()
     end
 end
 

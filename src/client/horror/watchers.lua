@@ -5,6 +5,7 @@
 
 local love = require "love"
 local config = require "config"
+local horror_config = require "client/horror/config"
 local horror = require "client/horror"
 
 local watchers = {}
@@ -17,7 +18,8 @@ local SPOTS = {
     bottom = {{0.06, 0.86}, {0.06, 0.70}, {0.30, 0.635}, {0.70, 0.635}}
 }
 
--- Most pairs there can be at once. How opaque a pair gets is config.watchers_alpha (they stay very dim).
+-- Most pairs there can be at once. How opaque a pair gets is horror_config.watchers_alpha (they stay very
+-- dim).
 local MAX_WATCHERS = 4
 -- Seconds a pair needs to fade in.
 local FADE_IN_TIME = 2.5
@@ -91,21 +93,21 @@ end
 
 -- Per frame (dt in seconds). Pairs show in the half that is dark at the moment (spotlight.turn near 1 = our
 -- turn = the top is dark). A pair that has no spot takes one after the cursor stayed away for
--- config.watchers_idle_time seconds, then fades in slowly; it fades out within config.watchers_fade_time and
--- gives up its spot when the cursor comes within config.watchers_distance (at 1080 pixels of window height)
--- or its half gets lit.
+-- horror_config.watchers_idle_time seconds, then fades in slowly; it fades out within
+-- horror_config.watchers_fade_time and gives up its spot when the cursor comes within
+-- horror_config.watchers_distance (at 1080 pixels of window height) or its half gets lit.
 function watchers.update(self, dt, state)
     local active = horror.is_on("watchers_enabled")
     local w, h = love.graphics.getDimensions()
     local mouse_x, mouse_y = love.mouse.getPosition()
-    local near = config.watchers_distance * h / 1080
+    local near = horror_config.watchers_distance * h / 1080
 
     local dark_half = state.spotlight.turn > 0.5 and "top" or "bottom"
     local darkness = math.abs(state.spotlight.turn - 0.5) * 2 * (1 - state.spotlight.open)
-    local fade_out = dt / math.max(0.05, config.watchers_fade_time)
+    local fade_out = dt / math.max(0.05, horror_config.watchers_fade_time)
 
     for index, watcher in ipairs(self.list) do
-        local wanted = active and index <= config.watchers_count and darkness > 0.5
+        local wanted = active and index <= horror_config.watchers_count and darkness > 0.5
 
         if watcher.spot ~= nil then
             local distance = math.sqrt((mouse_x - watcher.spot[1] * w) ^ 2 + (mouse_y - watcher.spot[2] * h) ^ 2)
@@ -119,13 +121,13 @@ function watchers.update(self, dt, state)
                     watcher.spot = nil
                 end
             else
-                watcher.alpha = math.min(config.watchers_alpha,
-                                         watcher.alpha + dt / FADE_IN_TIME * config.watchers_alpha)
+                watcher.alpha = math.min(horror_config.watchers_alpha,
+                                         watcher.alpha + dt / FADE_IN_TIME * horror_config.watchers_alpha)
             end
         elseif wanted then
             watcher.calm = watcher.calm + dt
 
-            if watcher.calm >= config.watchers_idle_time then
+            if watcher.calm >= horror_config.watchers_idle_time then
                 local spot = pick_spot(self, dark_half)
                 local far_enough = spot ~= nil and
                     math.sqrt((mouse_x - spot[1] * w) ^ 2 + (mouse_y - spot[2] * h) ^ 2) >= near

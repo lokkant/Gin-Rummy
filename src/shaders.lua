@@ -205,9 +205,79 @@ extern number unlit_brightness;
 extern vec3 lights[4];
 // spread: scales the size of every light (1 = the normal size, less = smaller lights and a darker rim).
 extern number spread;
+// snake_a: up to eight rainbow snakes crawl over the cloth, {x, y of a point of the line a snake crawls along
+// (screen pixels), the direction of the line (a unit vector, 45 degrees)}; Lua moves them.
+extern vec4 snake_a[8];
+// snake_b: {head, tail (distances along the line from that point; the snake lies between them, a snake that is
+// not there has its tail after its head), amplitude (pixels) and wave number (radians per pixel) of the sine
+// wave the snake winds in}.
+extern vec4 snake_b[8];
+// snake_c: {phase of the wave (radians), width of one of the four bands (in rainbow pixels)}.
+extern vec2 snake_c[8];
+// snake_count: how many of the snakes are shown (the first ones).
+extern number snake_count;
+// rainbow_pixel: the size of one rainbow pixel in screen pixels; rainbow_strength: how much of the rainbow
+// shows in the cloth (0 = none, the table is plain).
+extern number rainbow_pixel;
+extern number rainbow_strength;
+// plain: 1 paints only the cloth with the rainbows (the menus), 0 the table with its light.
+extern number plain;
+
+// Returns the colour of the band of a rainbow (0 = the outer one) in RGB.
+vec3 rainbow_band_color(float band)
+{
+    if (band < 1.0) return vec3(1.0, 0.3, 0.45);
+    if (band < 2.0) return vec3(1.0, 0.75, 0.3);
+    if (band < 3.0) return vec3(0.45, 0.85, 0.5);
+    return vec3(0.45, 0.65, 1.0);
+}
+
+// Returns the cloth colour at a point of the screen with the rainbow snakes on it: the point is moved to the
+// middle of its rainbow pixel, then for every snake the distance along its line and the distance from the
+// winding middle line of the snake (measured across it) tell whether the point is in the snake and in which
+// of the four bands. The snake narrows to a round end at its head and its tail.
+vec3 cloth_at(vec2 screen_pos)
+{
+    vec2 cell_pos = (floor(screen_pos / rainbow_pixel) + 0.5) * rainbow_pixel;
+    vec3 cloth = felt_color;
+
+    for (int i = 0; i < 8; i++)
+    {
+        if (float(i) >= snake_count) break;
+
+        vec2 relative = cell_pos - snake_a[i].xy;
+        vec2 direction = snake_a[i].zw;
+        float along = dot(relative, direction);
+        if (along >= snake_b[i].y && along <= snake_b[i].x)
+        {
+            float across = dot(relative, vec2(-direction.y, direction.x));
+            float wave = snake_b[i].w * along + snake_c[i].x;
+            float slope = snake_b[i].z * snake_b[i].w * cos(wave);
+            float from_middle = (across - snake_b[i].z * sin(wave)) / sqrt(1.0 + slope * slope);
+
+            float half_width = 2.0 * snake_c[i].y * rainbow_pixel;
+            float to_end = clamp(min(along - snake_b[i].y, snake_b[i].x - along) / half_width, 0.0, 1.0);
+            float width_here = half_width * sqrt(1.0 - (1.0 - to_end) * (1.0 - to_end));
+
+            if (abs(from_middle) < width_here)
+            {
+                float band = floor((from_middle + width_here) / (2.0 * width_here) * 4.0);
+                cloth = mix(felt_color, rainbow_band_color(band), rainbow_strength);
+            }
+        }
+    }
+
+    return cloth;
+}
 
 vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
 {
+    // The plain cloth of the menus has no light at all.
+    if (plain > 0.5)
+    {
+        return vec4(cloth_at(screen_coords), 1.0) * color;
+    }
+
     // Each light is an ellipse, wide horizontally and tall enough to reach past the middle of the table,
     // so the stock and the discard pile stay readable for both players. d is 1 at the edge of the ellipse.
     float lit = 0.0;
@@ -221,9 +291,12 @@ vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
     // A slow +-4 % breathing of the light.
     lit *= 0.96 + 0.04 * sin(time * 1.5);
 
+    // The rainbows are painted into the cloth before the light, so the vignette darkens them too.
+    vec3 cloth = cloth_at(screen_coords);
+
     // Brightness from unlit_brightness to 1.1 (lit) and a little warm yellow in the lit area.
     float brightness = mix(unlit_brightness, 1.1, lit);
-    vec3 col = felt_color * brightness + vec3(0.07, 0.05, 0.0) * lit;
+    vec3 col = cloth * brightness + vec3(0.07, 0.05, 0.0) * lit;
 
     // Checker of 3x3 pixels that darkens the unlit area a bit more (dither).
     float checker = mod(floor(screen_coords.x / 3.0) + floor(screen_coords.y / 3.0), 2.0);

@@ -1,7 +1,8 @@
 -- The "Host a game" screen (client): the host picks the port and sets with sliders how many seconds each
 -- phase of a turn lasts. START SERVER then starts the game server inside this program with those times and
 -- enters the room as a normal player; the game scene shows the address the other player must use. The
--- atmosphere (horror or standard) is not the host's business: every player picks their own in the settings.
+-- atmosphere (horror, standard or unicorn) is not the host's business: every player picks their own in the
+-- settings; the labels here say nothing of any one atmosphere.
 
 local love = require "love"
 local config = require "config"
@@ -28,9 +29,9 @@ local GRAY = {0.3, 0.3, 0.3, 1}
 -- user_config.lua) is shown at the end of the slider and becomes MAX_TIME when the server is started.
 local MAX_TIME = 30
 local TIMES = {
-    {key = "idle_warning_start", label = "Eye starts to redden after (s)", min = 1, max = MAX_TIME},
-    {key = "idle_warning_full_delay", label = "Eye is fully red after another (s)", min = 1, max = MAX_TIME},
-    {key = "idle_crack_delay", label = "Glass cracks after another (s)", min = 0, max = MAX_TIME},
+    {key = "idle_warning_start", label = "Tension starts to grow after (s)", min = 1, max = MAX_TIME},
+    {key = "idle_warning_full_delay", label = "Glass cracks after another (s)", min = 1,
+     max = MAX_TIME},
     {key = "idle_loss_delay", label = "Round is lost after the crack (s)", min = 0, max = MAX_TIME}
 }
 

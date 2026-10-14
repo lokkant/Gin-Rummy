@@ -8,7 +8,7 @@
 -- like the card art. Used by client/hud.lua.
 
 local love = require "love"
-local config = require "config"
+local horror_config = require "client/horror/config"
 
 local eye = {}
 
@@ -327,7 +327,7 @@ local function get_open_color(x, y, openness, iris_x, iris_y, stress, time)
         -- along every vessel towards the iris.
         local key = get_vessel_key(x - iris_x, y - iris_y)
         local threshold = key and vessel_threshold[key]
-        local shown = config.capillaries_base + (1 - config.capillaries_base) * stress
+        local shown = horror_config.capillaries_base + (1 - horror_config.capillaries_base) * stress
         if threshold ~= nil and threshold <= shown then
             local strength = math.min(1, (shown - threshold) * 5)
             local throb = 0.92 + 0.08 * math.sin(time * (2.5 + 5 * stress))

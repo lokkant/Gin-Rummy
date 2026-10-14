@@ -20,6 +20,8 @@ local layout = require "client/layout"
 local sounds = require "client/sounds"
 local eye = require "client/horror/eye"
 local lamp = require "client/standard/lamp"
+local unicorn = require "client/unicorn/unicorn"
+local atmosphere = require "client/atmosphere"
 local horror = require "client/horror"
 local shadows = require "client/shadows"
 
@@ -83,10 +85,12 @@ local FINISH_COLOR = {0.3, 0.6, 0.3, 1}
 local finish_button
 local group_gap = MAX_GROUP_GAP
 
--- The eye (see client/horror/eye.lua) in the horror mode, the lamp (client/standard/lamp.lua) in the
--- standard one: awake / burning while the defender can still move cards.
+-- The eye (see client/horror/eye.lua) in the horror atmosphere, the lamp (client/standard/lamp.lua) in the
+-- standard one, the unicorn (client/unicorn/unicorn.lua) in the unicorn one: awake / burning while the
+-- defender can still move cards.
 local eye_state
 local lamp_state
+local unicorn_state
 
 local title_font
 local label_font
@@ -333,6 +337,7 @@ function Scene.load(info, is_correction)
     if eye_state == nil or not is_correction then
         eye_state = eye.create()
         lamp_state = lamp.create()
+        unicorn_state = unicorn.create()
     end
 
     melds = {}
@@ -491,6 +496,7 @@ function Scene.update(dt)
     eye.update(eye_state, dt, role == "defender" and not is_submitted, mouse_x, mouse_y, eye_center.x,
                eye_center.y, eye.get_pixel_size())
     lamp.update(lamp_state, dt, role == "defender" and not is_submitted, 0, false)
+    unicorn.update(unicorn_state, dt, role == "defender" and not is_submitted)
 
     each_card(function(card)
         card:animate_zoom(dt, card == hovered_card, card == dragging_card)
@@ -589,8 +595,12 @@ function Scene.draw()
     felt.draw(felt.OPEN_LIGHTS, felt.OPEN_SPREAD)
 
     local eye_center = layout.get_eye_center(love.graphics.getWidth(), love.graphics.getHeight())
-    if horror.is_master_on() then
+    local mode = atmosphere.get()
+
+    if mode == "horror" then
         eye.draw(eye_state, eye_center.x, eye_center.y, eye.get_pixel_size())
+    elseif mode == "unicorn" then
+        unicorn.draw(unicorn_state, eye_center.x, eye_center.y, unicorn.get_pixel_size())
     else
         lamp.draw(lamp_state, eye_center.x, eye_center.y, lamp.get_pixel_size())
     end

@@ -55,9 +55,11 @@ local STOP_FADE_TIME = 0.08
 local MODES = {"all", "essential", "off"}
 -- The kinds of sound (see sounds.plays) that stay in the "essential" mode: the glass, the cards, the sound of
 -- an invalid move and our heartbeat (client/horror/ambience.lua) or the hum of the lamp that takes its place
--- in the standard mode (client/standard/hum.lua). The rest (the other unsettling sounds of that file) is
+-- in the standard mode (client/standard/hum.lua) or the neigh of the unicorn one (client/unicorn/neigh.lua).
+-- The rest (the other unsettling sounds of that file) is
 -- there to distract.
-local ESSENTIAL_KINDS = {crack = true, card = true, failure = true, heartbeat = true, lamp_hum = true}
+local ESSENTIAL_KINDS = {crack = true, card = true, failure = true, heartbeat = true, lamp_hum = true,
+                         neigh = true}
 local mode_index = 1
 
 -- Seconds of the fade-out at the end of a shortened clip.
@@ -111,6 +113,11 @@ local function get_template(file)
     end
 
     return templates[file] or nil
+end
+
+-- Loads a clip file now (public), so that the first sound of it does not stall the game while it is read.
+function sounds.preload(file)
+    get_template(file)
 end
 
 -- Returns a mono version of a clip (needed to place a sound to the left or right), or nil. Stereo files are

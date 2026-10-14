@@ -5,7 +5,7 @@
 -- Methods take `self` explicitly, so a shallow table copy of a card is an independent card (messages.lua).
 
 local love = require "love"
-local config = require "config"
+local horror_config = require "client/horror/config"
 local horror = require "client/horror"
 
 -- Idle wobble of cards: maximum sway angle (radians), speed factor of the sway and bob height in pixels.
@@ -65,8 +65,8 @@ function Card(rank, suit, x, y, texture, scaleX, scaleY)
     self.gaze_since = 0
 
     -- Returns the picture to draw. Jacks, queens and kings look at the cursor: when it is on the left of the
-    -- card their pupils move to the left, otherwise they look right; the change comes config.face_gaze_delay
-    -- seconds late, as if they noticed it only a moment later.
+    -- card their pupils move to the left, otherwise they look right; the change comes
+    -- horror_config.face_gaze_delay seconds late, as if they noticed it only a moment later.
     function self:get_texture()
         if self.look_left_texture == nil or not horror.is_on("face_gaze_enabled") then
             return self.texture
@@ -81,7 +81,7 @@ function Card(rank, suit, x, y, texture, scaleX, scaleY)
             self.gaze_since = now
         end
 
-        if self.gaze_target ~= self.gaze_left and now - self.gaze_since >= config.face_gaze_delay then
+        if self.gaze_target ~= self.gaze_left and now - self.gaze_since >= horror_config.face_gaze_delay then
             self.gaze_left = self.gaze_target
         end
 

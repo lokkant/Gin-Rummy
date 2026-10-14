@@ -7,6 +7,7 @@
 
 local love = require "love"
 local config = require "config"
+local horror_config = require "client/horror/config"
 local horror = require "client/horror"
 local sounds = require "client/sounds"
 
@@ -38,7 +39,7 @@ local PHANTOM_PITCH_MAX = 0.75
 local PHANTOM_QUIET_TIME = 4
 
 -- The knocks: recordings of a knock on wood; one of them is played from one side, muffled, with a little
--- random pitch change (volume: relative to config.knock_volume; the clips peak at 0 dBFS).
+-- random pitch change (volume: relative to horror_config.knock_volume; the clips peak at 0 dBFS).
 local KNOCK_CLIPS = {
     {file = "assets/sounds/knock_1.wav", volume = 1.0},
     {file = "assets/sounds/knock_2.mp3", volume = 1.0},
@@ -151,7 +152,7 @@ function ambience.update_opponent_heartbeat(dt, stress, is_beating)
         end
 
         local volume = (OPPONENT_HEARTBEAT_MIN_VOLUME + (1 - OPPONENT_HEARTBEAT_MIN_VOLUME) * stress) *
-                       config.opponent_heartbeat_volume * config.sound_volume * ambience.heartbeat_volume *
+                       horror_config.opponent_heartbeat_volume * config.sound_volume * ambience.heartbeat_volume *
                        horror.strength()
         local pitch = OPPONENT_HEARTBEAT_PITCH * (1 + (love.math.random() * 2 - 1) * PITCH_VARIATION * 0.5)
         sounds.play_clip(sounds.HEARTBEAT_CLIP, "opponent_heartbeat", volume, pitch,
@@ -165,13 +166,13 @@ end
 -- Per frame: now and then, when nothing has happened on the table for a while (`is_quiet`, and no real
 -- sound for PHANTOM_QUIET_TIME seconds), a very quiet, slowed-down card rustle is heard from one side, as if
 -- someone in the dark moved a card. The time between two rustles is random, between
--- config.phantom_interval_min and _max; it only runs down while it is quiet.
+-- horror_config.phantom_interval_min and _max; it only runs down while it is quiet.
 function ambience.update_phantom(dt, is_quiet)
     if not horror.is_on("phantom_enabled") or config.sound_volume <= 0 then return end
 
     if phantom_timer == nil then
-        phantom_timer = config.phantom_interval_min +
-                        love.math.random() * (config.phantom_interval_max - config.phantom_interval_min)
+        phantom_timer = horror_config.phantom_interval_min +
+                        love.math.random() * (horror_config.phantom_interval_max - horror_config.phantom_interval_min)
     end
 
     if not is_quiet then return end
@@ -181,7 +182,7 @@ function ambience.update_phantom(dt, is_quiet)
     if phantom_timer <= 0 and love.timer.getTime() - sounds.get_last_activity_time() >= PHANTOM_QUIET_TIME then
         local clips = sounds.CARD_CLIPS
         local clip = clips[love.math.random(#clips)]
-        local volume = config.phantom_volume * config.sound_volume * horror.strength()
+        local volume = horror_config.phantom_volume * config.sound_volume * horror.strength()
         local pitch = PHANTOM_PITCH_MIN + love.math.random() * (PHANTOM_PITCH_MAX - PHANTOM_PITCH_MIN)
         local side = (love.math.random() < 0.5 and -1 or 1) * SIDE_DISTANCE * 1.3
 
@@ -190,15 +191,15 @@ function ambience.update_phantom(dt, is_quiet)
     end
 end
 
--- Per frame: very rarely, at a random time (config.knock_interval_min.._max seconds apart, counted only
--- while it is `is_quiet`), a muffled knock is heard from one side, as if someone knocked on the other side
--- of a wall.
+-- Per frame: very rarely, at a random time (horror_config.knock_interval_min.._max seconds apart, counted
+-- only while it is `is_quiet`), a muffled knock is heard from one side, as if someone knocked on the other
+-- side of a wall.
 function ambience.update_knock(dt, is_quiet)
     if not horror.is_on("knock_enabled") or config.sound_volume <= 0 then return end
 
     if knock_timer == nil then
-        knock_timer = config.knock_interval_min +
-                      love.math.random() * (config.knock_interval_max - config.knock_interval_min)
+        knock_timer = horror_config.knock_interval_min +
+                      love.math.random() * (horror_config.knock_interval_max - horror_config.knock_interval_min)
     end
 
     if not is_quiet then return end
@@ -211,7 +212,7 @@ function ambience.update_knock(dt, is_quiet)
         last_knock_index = index
 
         local clip = KNOCK_CLIPS[index]
-        local volume = clip.volume * config.knock_volume * config.sound_volume * horror.strength()
+        local volume = clip.volume * horror_config.knock_volume * config.sound_volume * horror.strength()
         local pitch = 1 + (love.math.random() * 2 - 1) * KNOCK_PITCH_VARIATION
         local side = (love.math.random() < 0.5 and -1 or 1) * SIDE_DISTANCE * 1.3
 
@@ -265,11 +266,11 @@ local function get_ambient_source()
     return ambient_source or nil
 end
 
--- Per frame (dt in seconds): keeps the hum going at config.ambient_volume. It is not there all the time: it
--- swells in for config.ambient_on_min.._max seconds, then dies away for config.ambient_off_min.._max
--- seconds, and so on. It also fades away while the player hesitates (it follows 1 - stress, if
--- config.silence_on_stress) and dips for half a second when it is no longer our turn. Without the effect
--- (or outside the sound mode "all") the hum is stopped.
+-- Per frame (dt in seconds): keeps the hum going at horror_config.ambient_volume. It is not there all the
+-- time: it swells in for horror_config.ambient_on_min.._max seconds, then dies away for
+-- horror_config.ambient_off_min.._max seconds, and so on. It also fades away while the player hesitates (it
+-- follows 1 - stress, if horror_config.silence_on_stress) and dips for half a second when it is no longer
+-- our turn. Without the effect (or outside the sound mode "all") the hum is stopped.
 function ambience.update_ambient(dt, stress, is_my_turn)
     local source = nil
     if horror.is_on("ambient_enabled") and config.sound_volume > 0 and sounds.get_mode() == "all" then
@@ -284,15 +285,15 @@ function ambience.update_ambient(dt, stress, is_my_turn)
 
     -- the hum switches between "on" and "off" at random times
     if ambient_gate_timer == nil then
-        ambient_gate_timer = config.ambient_off_min +
-                             love.math.random() * (config.ambient_off_max - config.ambient_off_min)
+        ambient_gate_timer = horror_config.ambient_off_min +
+                             love.math.random() * (horror_config.ambient_off_max - horror_config.ambient_off_min)
     end
 
     ambient_gate_timer = ambient_gate_timer - dt
     if ambient_gate_timer <= 0 then
         ambient_gate_open = not ambient_gate_open
-        local shortest = ambient_gate_open and config.ambient_on_min or config.ambient_off_min
-        local longest = ambient_gate_open and config.ambient_on_max or config.ambient_off_max
+        local shortest = ambient_gate_open and horror_config.ambient_on_min or horror_config.ambient_off_min
+        local longest = ambient_gate_open and horror_config.ambient_on_max or horror_config.ambient_off_max
         ambient_gate_timer = shortest + love.math.random() * (longest - shortest)
     end
 
@@ -307,13 +308,13 @@ function ambience.update_ambient(dt, stress, is_my_turn)
     ambient_duck = math.max(0, ambient_duck - dt)
 
     local target = 1
-    if config.silence_on_stress then target = 1 - stress end
+    if horror_config.silence_on_stress then target = 1 - stress end
     if ambient_duck > 0 then target = math.min(target, AMBIENT_DUCK_LEVEL) end
 
     local follow = math.min(1, dt * AMBIENT_FOLLOW_SPEED * (ambient_duck > 0 and 4 or 1))
     ambient_level = ambient_level + (target - ambient_level) * follow
 
-    local volume = ambient_level * ambient_gate * config.ambient_volume * config.sound_volume *
+    local volume = ambient_level * ambient_gate * horror_config.ambient_volume * config.sound_volume *
                    horror.strength()
     ambience.ambient_volume_now = volume
     source:setVolume(volume)

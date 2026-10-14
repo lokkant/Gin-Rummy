@@ -14,9 +14,12 @@ local config = require "config"
 local server_config = require "server_config"
 local crt = require "client/crt"
 local shadows = require "client/shadows"
-local cursor = require "client/horror/cursor"
+local cursor = require "client/cursor"
+local atmosphere = require "client/atmosphere"
 local ambience = require "client/horror/ambience"
 local hum = require "client/standard/hum"
+local horror_config = require "client/horror/config"
+local neigh = require "client/unicorn/neigh"
 local sounds = require "client/sounds"
 
 local settings = {}
@@ -77,7 +80,11 @@ settings.ROWS = {
     config_slider("sound_volume", "Volume", 0, 1, 0.05),
     config_slider("opponent_card_volume", "Opponent's cards", 0, 1, 0.05),
     config_slider("failure_volume", "Invalid move sound", 0, 1, 0.05),
-    config_slider("ambient_volume", "Background hum", 0, 0.3, 0.01),
+    {
+        id = "ambient_volume", label = "Background hum", kind = "slider", min = 0, max = 0.3, step = 0.01,
+        get = function() return horror_config.ambient_volume end,
+        set = function(value) horror_config.ambient_volume = value end
+    },
     {
         id = "crack_volume", label = "Breaking glass", kind = "slider", min = 0, max = 1, step = 0.05,
         get = function() return sounds.crack_volume end,
@@ -87,22 +94,29 @@ settings.ROWS = {
     {title = "Atmosphere"},
     {
         -- The horror atmosphere has every unsettling effect of config.lua on (the eye, the heartbeat, ...);
-        -- the standard one has none of them (a lamp instead of the eye, its hum instead of the heartbeat).
-        id = "atmosphere", label = "Atmosphere", kind = "choice", choices = {"horror", "standard"},
-        get = function() return config.horror_enabled and "horror" or "standard" end,
-        set = function(value) server_config.set_own_value("horror_enabled", value == "horror") end
+        -- the standard one has none of them (a lamp instead of the eye, its hum instead of the heartbeat);
+        -- the unicorn one has a pink table, a unicorn and a horn (see client/atmosphere.lua).
+        id = "atmosphere", label = "Atmosphere", kind = "choice", choices = atmosphere.MODES,
+        get = function() return atmosphere.get() end,
+        set = function(value) atmosphere.set(value) end
     },
     {
         id = "heartbeat_volume", label = "Heartbeat", kind = "slider", min = 0, max = 1, step = 0.05,
-        is_available = function() return config.horror_enabled end,
+        is_available = function() return atmosphere.get() == "horror" end,
         get = function() return ambience.heartbeat_volume end,
         set = function(value) ambience.heartbeat_volume = value end
     },
     {
         id = "lamp_hum_volume", label = "Hum of the lamp", kind = "slider", min = 0, max = 1, step = 0.05,
-        is_available = function() return not config.horror_enabled end,
+        is_available = function() return atmosphere.get() == "standard" end,
         get = function() return hum.volume end,
         set = function(value) hum.volume = value end
+    },
+    {
+        id = "neigh_volume", label = "Neigh of the unicorn", kind = "slider", min = 0, max = 1, step = 0.05,
+        is_available = function() return atmosphere.get() == "unicorn" end,
+        get = function() return neigh.volume end,
+        set = function(value) neigh.volume = value end
     }
 }
 
