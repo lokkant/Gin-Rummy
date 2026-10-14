@@ -68,10 +68,14 @@ function SceneManager.add(name, scene)
     SceneManager.scenes[name] = scene
 end
 
--- Makes `name` the current scene. If should_load, also calls its load(...) with the arguments in the
--- list `args` (`unpack` is the LuaJIT global); otherwise the scene keeps its state and gets a resume() call
--- (if it has one) to tell it that it is on screen again.
+-- Makes `name` the current scene. The scene that was current gets a leave() call first (if it has one), to
+-- stop what would go on playing without it (sounds). If should_load, the new scene's load(...) is called with
+-- the arguments in the list `args` (`unpack` is the LuaJIT global); otherwise the scene keeps its state and
+-- gets a resume() call (if it has one) to tell it that it is on screen again.
 local function apply_switch(name, args, should_load)
+    local previous = SceneManager.scenes[SceneManager.current_scene]
+    if previous and previous.leave then previous.leave() end
+
     SceneManager.current_scene = name
 
     local new = SceneManager.scenes[name]
@@ -216,6 +220,7 @@ function love.load(arg)
 
     -- the player's saved settings first; the command line flag wins over them
     require("client/settings").load()
+    require("client/background").load()
     if has_flag(arg, "--no-crt") then crt.enabled = false end
 
     local game_client = require "scenes/game_client"
@@ -257,6 +262,7 @@ function love.update(dt)
     -- the headless server has no graphics (and no mouse) to show a cursor on
     if love.graphics then
         require("client/cursor").update(dt)
+        require("client/background").update(dt)
     end
 end
 

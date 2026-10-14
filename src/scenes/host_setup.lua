@@ -11,6 +11,7 @@ local host_info = require "host_info"
 local server_config = require "server_config"
 local ui = require "ui"
 local form = require "client/form"
+local sounds = require "client/sounds"
 local felt = require "client/felt"
 
 local Scene = {}
@@ -171,8 +172,10 @@ function Scene.mousepressed(x, y, button)
     local rects = get_layout()
 
     if ui.point_in_rect(x, y, rects.start) then
+        sounds.play_click()
         start_server()
     elseif ui.point_in_rect(x, y, rects.back) then
+        sounds.play_click()
         SceneManager.switch("start")
     end
 end

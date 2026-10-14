@@ -9,6 +9,7 @@ local SceneManager = require "main"
 local ui = require "ui"
 local felt = require "client/felt"
 local server_config = require "server_config"
+local sounds = require "client/sounds"
 
 local Scene = {}
 
@@ -148,8 +149,10 @@ function Scene.mousepressed(x, y, button)
     local buttons = get_buttons()
 
     if ui.point_in_rect(x, y, buttons.back) then
+        sounds.play_click()
         SceneManager.switch("start")
     elseif ui.point_in_rect(x, y, buttons.enter) then
+        sounds.play_click()
         connect()
     end
 end

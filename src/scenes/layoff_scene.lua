@@ -401,6 +401,7 @@ function Scene.mousepressed(x, y, button)
     end
 
     if ui.point_in_rect(x, y, finish_button) then
+        sounds.play_click()
         is_submitted = true
         dragging_card = nil
         pressed_card = nil
@@ -452,6 +453,7 @@ function Scene.mousereleased(x, y, button)
 
     if is_click then
         selected_card = selected_card ~= card and card or nil
+        sounds.play_card_select(selected_card ~= nil)
         -- the cursor is still on the card: it stays enlarged through the click
         hovered_card = card
     else
@@ -484,7 +486,10 @@ function Scene.update(dt)
 
     if dragging_card == nil and role == "defender" and not is_submitted then
         local mx, my = love.mouse.getPosition()
+        local before = hovered_card
         hovered_card = get_hand_card_at(mx, my, selected_card)
+
+        if hovered_card ~= nil and hovered_card ~= before then sounds.play_card_hover() end
     else
         hovered_card = nil
     end

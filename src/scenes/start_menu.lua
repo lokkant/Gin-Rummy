@@ -12,6 +12,7 @@ local ai_session = require "ai/session"
 local ui = require "ui"
 local felt = require "client/felt"
 local settings_panel = require "client/settings_panel"
+local sounds = require "client/sounds"
 
 local Scene = {}
 
@@ -57,6 +58,7 @@ end
 -- Scene entry: fonts are made once; the settings of an earlier hosted game are put back and the old message
 -- goes away.
 function Scene.load()
+    sounds.load()
     server_config.reset()
     error_message = nil
     settings_panel.close()
@@ -109,6 +111,13 @@ function Scene.mousepressed(x, y, button)
     if button ~= 1 then return end
 
     local rects = get_layout()
+
+    for _, name in ipairs({"play", "level", "join", "host", "settings", "quit"}) do
+        if ui.point_in_rect(x, y, rects[name]) then
+            sounds.play_click()
+            break
+        end
+    end
 
     if ui.point_in_rect(x, y, rects.play) then
         play_against_computer()

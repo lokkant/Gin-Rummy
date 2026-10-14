@@ -171,19 +171,24 @@ function hud.update(state, dt)
     end
 
     -- The heart beats (horror mode) or the lamp hums (standard mode) from the moment the stress starts to
-    -- grow until the glass cracks; the hum gets louder with the stress.
-    ambience.update_heartbeat(dt, state.impatience.stress, state.impatience.crack == nil)
-    hum.update(dt, state.impatience.stress, state.impatience.crack == nil)
-    neigh.update(state.impatience.stress, state.impatience.crack == nil)
-    ambience.update_opponent_heartbeat(dt, opponent_stress, side == "opponent")
+    -- grow until the glass cracks; the hum gets louder with the stress. None of it starts again while the
+    -- scene is being left (the wipe runs, the scene is still updated).
+    local is_leaving = state.is_leaving == true
+    local is_beating = state.impatience.crack == nil and not is_leaving
+    ambience.update_heartbeat(dt, state.impatience.stress, is_beating)
+    hum.update(dt, state.impatience.stress, is_beating)
+    neigh.update(state.impatience.stress, is_beating)
+    ambience.update_opponent_heartbeat(dt, opponent_stress, side == "opponent" and not is_leaving)
 
     -- Faint hum that comes and goes (it fades away while we hesitate), and the rare rustle and knock from
     -- the dark side, which only come when nothing happens on the table.
     local is_quiet = state.has_started_first_game and not state.is_game_over and side ~= nil and
                      not state.animations:is_busy() and not state.animations:is_active("discard_pile")
-    ambience.update_ambient(dt, state.impatience.stress, state.is_my_turn)
-    ambience.update_phantom(dt, is_quiet)
-    ambience.update_knock(dt, is_quiet)
+    if not is_leaving then
+        ambience.update_ambient(dt, state.impatience.stress, state.is_my_turn)
+        ambience.update_phantom(dt, is_quiet)
+        ambience.update_knock(dt, is_quiet)
+    end
     sounds.update(dt)
     state.eye.stress = state.impatience.stress
 

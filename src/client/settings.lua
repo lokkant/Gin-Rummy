@@ -18,6 +18,7 @@ local cursor = require "client/cursor"
 local atmosphere = require "client/atmosphere"
 local ambience = require "client/horror/ambience"
 local hum = require "client/standard/hum"
+local background = require "client/background"
 local horror_config = require "client/horror/config"
 local neigh = require "client/unicorn/neigh"
 local sounds = require "client/sounds"
@@ -81,9 +82,20 @@ settings.ROWS = {
     config_slider("opponent_card_volume", "Opponent's cards", 0, 1, 0.05),
     config_slider("failure_volume", "Invalid move sound", 0, 1, 0.05),
     {
-        id = "ambient_volume", label = "Background hum", kind = "slider", min = 0, max = 0.3, step = 0.01,
-        get = function() return horror_config.ambient_volume end,
-        set = function(value) horror_config.ambient_volume = value end
+        id = "hover_volume", label = "Card hover", kind = "slider", min = 0, max = 0.5, step = 0.01,
+        get = function() return sounds.hover_volume end,
+        set = function(value) sounds.hover_volume = value end
+    },
+    {
+        id = "select_volume", label = "Card pick", kind = "slider", min = 0, max = 0.5, step = 0.01,
+        get = function() return sounds.select_volume end,
+        set = function(value) sounds.select_volume = value end
+    },
+    {
+        id = "background_volume", label = "Background music", kind = "slider", min = 0, max = 1, step = 0.05,
+        is_available = function() return atmosphere.get() ~= "horror" end,
+        get = function() return background.volume end,
+        set = function(value) background.volume = value end
     },
     {
         id = "crack_volume", label = "Breaking glass", kind = "slider", min = 0, max = 1, step = 0.05,
@@ -105,6 +117,12 @@ settings.ROWS = {
         is_available = function() return atmosphere.get() == "horror" end,
         get = function() return ambience.heartbeat_volume end,
         set = function(value) ambience.heartbeat_volume = value end
+    },
+    {
+        id = "ambient_volume", label = "Background hum", kind = "slider", min = 0, max = 0.3, step = 0.01,
+        is_available = function() return atmosphere.get() == "horror" end,
+        get = function() return horror_config.ambient_volume end,
+        set = function(value) horror_config.ambient_volume = value end
     },
     {
         id = "lamp_hum_volume", label = "Hum of the lamp", kind = "slider", min = 0, max = 1, step = 0.05,

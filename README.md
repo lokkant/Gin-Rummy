@@ -83,8 +83,11 @@ changed with `user_config.lua` (see above). A dedicated server (`love . --server
 runs the server. The atmosphere (horror or standard) is not a server setting: every player picks their own in SETTINGS, and the
 two players of one game may well have different ones.
 
-The pause menu (ESC) has SETTINGS (which has the sound mode: all sounds, essential only - cards, heartbeat or
-lamp hum, glass, invalid moves - or none, and the volumes) and MAIN MENU. The card sway can't be switched off.
+The pause menu (ESC) has SETTINGS (which has the sound mode: all sounds, essential only - cards, button
+clicks, picking a card, heartbeat or lamp hum, glass, invalid moves - or none, and the volumes) and MAIN MENU.
+Buttons click, a card makes a soft rustle when the cursor comes onto it and a soft tap when you pick it. The
+standard and the unicorn atmospheres have background music that plays everywhere, also in the menus (its
+volume is in SETTINGS; only when all sounds are on). The card sway can't be switched off.
 
 ### Unsettling effects
 

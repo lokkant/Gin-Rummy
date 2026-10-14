@@ -1,6 +1,8 @@
 -- Sound effects of the game scene (client): the sound of a card (handed over, taken or put on the discard
--- pile), a soft "no" for an invalid move, the crack of the screen when a player takes far too long (see
--- client/impatience.lua), and a "wall" (low-pass filter and reverb) on the sounds of the opponent's cards.
+-- pile), the click of a button, the soft sounds of the cursor coming on a card and of a card being picked,
+-- a soft "no" for an invalid move, the crack of the screen when a player takes
+-- far too long (see client/impatience.lua), and a "wall" (low-pass filter and reverb) on the sounds of the
+-- opponent's cards.
 -- It also owns the sound mode, the clips and play_clip, which the sounds of the horror mode (the
 -- heartbeats, the hum, ...: client/horror/ambience.lua) play through. Every sound is played with a slightly
 -- different pitch each time, so repeats do not sound identical. Used by client/hud.lua,
@@ -38,6 +40,31 @@ local MIN_CARD_INTERVAL = 0.03
 local CARD_PITCH_VARIATION = 0.08
 local CARD_VOLUME_VARIATION = 0.12
 
+-- The clicks of the buttons (menus, the settings screen, the buttons of the table). A random one is played
+-- each time (never the same twice in a row), see play_click; volume is relative to config.sound_volume (the
+-- recordings are of different loudness) and the largest random pitch change is CLICK_PITCH_VARIATION.
+local CLICK_CLIPS = {
+    {file = "assets/sounds/click_2.wav", volume = 0.15},
+    }
+local CLICK_PITCH_VARIATION = 0.04
+
+-- The sound of the cursor coming onto a card of the hand and the sound of a card being picked with a click
+-- (put back with a lower pitch). Both are quiet and short and dull (the highs are taken out, see
+-- DULL_CUTOFF); the hover is not played more often than every HOVER_MIN_INTERVAL seconds (the cursor
+-- sweeping over the hand must not turn it into a rattle).
+local HOVER_CLIP = {file = "assets/sounds/card_hover.wav"}
+local SELECT_CLIP = {file = "assets/sounds/card_select.wav"}
+-- How dull the sounds with the option `dull` are: the frequency (Hz) above which they are cut (twice a
+-- one-pole low-pass filter, 12 dB per octave), and the most the dull clip may be made louder to make up for
+-- what the filter took away (a share of the original loudness is kept).
+local DULL_CUTOFF = 900
+local DULL_MAX_GAIN = 3
+local HOVER_MIN_INTERVAL = 0.05
+local HOVER_PITCH_VARIATION = 0.06
+local SELECT_PITCH_VARIATION = 0.04
+local UNSELECT_PITCH = 0.85
+local last_hover_time = -1
+
 -- The soft sound of an invalid move. Its loudness is config.failure_volume. A new one is not started
 -- within FAILURE_COOLDOWN seconds of the last (repeated clicks must not turn it into a buzz).
 local FAILURE_CLIP = {file = "assets/sounds/failure.wav"}
@@ -58,8 +85,8 @@ local MODES = {"all", "essential", "off"}
 -- in the standard mode (client/standard/hum.lua) or the neigh of the unicorn one (client/unicorn/neigh.lua).
 -- The rest (the other unsettling sounds of that file) is
 -- there to distract.
-local ESSENTIAL_KINDS = {crack = true, card = true, failure = true, heartbeat = true, lamp_hum = true,
-                         neigh = true}
+local ESSENTIAL_KINDS = {crack = true, card = true, click = true, card_select = true, failure = true,
+                         heartbeat = true, lamp_hum = true, neigh = true}
 local mode_index = 1
 
 -- Seconds of the fade-out at the end of a shortened clip.
@@ -75,11 +102,18 @@ local playing = {}
 -- changes it.
 sounds.crack_volume = 1
 
--- How many sounds of each kind were started since the program began: {crack, card, failure}.
+-- The player's own volumes of the sound of the cursor coming onto a card and of the sound of a card being
+-- picked (shares of config.sound_volume; these recordings are loud, so the usual values are small); the
+-- settings screen changes them.
+sounds.hover_volume = 0.15
+sounds.select_volume = 0.1
+
+-- How many sounds of each kind were started since the program began: {crack, card, click, card_hover,
+-- card_select, failure}.
 -- Lets tests check that a sound was triggered without listening to it.
 -- client/horror/ambience.lua adds its own kinds.
-sounds.plays = {crack = 0, card = 0, failure = 0}
--- The file, volume, pitch, wall (muffled) and side of the sound started last; also only for tests.
+sounds.plays = {crack = 0, card = 0, click = 0, card_hover = 0, card_select = 0, failure = 0}
+-- The file, volume, pitch, wall (muffled), dullness and side of the sound started last; also only for tests.
 sounds.last_play = nil
 
 -- Time (love.timer.getTime) of the last real sound on the table; the phantom waits until it is long ago.
@@ -89,6 +123,7 @@ local room_effect_ready
 -- When the last card sound started and which card clip it used.
 local last_card_time = -1
 local last_card_clip_index
+local last_click_clip_index
 local last_failure_time = -1
 
 -- True when the current sound mode lets this kind of sound play.
@@ -145,6 +180,54 @@ local function get_mono_template(file)
     return templates[key] or nil
 end
 
+-- Returns a dull copy of `data` (a SoundData): the highs above DULL_CUTOFF are filtered out, then the clip is
+-- made louder again, up to DULL_MAX_GAIN times and never past the full scale, so that it is about as loud as
+-- the original. Public, so that tests can look at the result.
+function sounds.make_dull(data)
+    local channels, count = data:getChannelCount(), data:getSampleCount()
+    local dull = love.sound.newSoundData(count, data:getSampleRate(), data:getBitDepth(), channels)
+    local coefficient = 1 - math.exp(-2 * math.pi * DULL_CUTOFF / data:getSampleRate())
+    local energy_before, energy_after = 0, 0
+
+    for channel = 0, channels - 1 do
+        local first, second = 0, 0
+
+        for i = 0, count - 1 do
+            local x = data:getSample(i * channels + channel)
+
+            first = first + coefficient * (x - first)
+            second = second + coefficient * (first - second)
+            dull:setSample(i * channels + channel, second)
+            energy_before = energy_before + x * x
+            energy_after = energy_after + second * second
+        end
+    end
+
+    local gain = 1
+    if energy_after > 0 then gain = math.min(DULL_MAX_GAIN, math.sqrt(energy_before / energy_after)) end
+
+    for i = 0, count * channels - 1 do
+        dull:setSample(i, math.max(-1, math.min(1, dull:getSample(i) * gain)))
+    end
+
+    return dull
+end
+
+-- Returns a dull version of a clip (see sounds.make_dull), made once, or nil when it cannot be made.
+local function get_dull_template(file)
+    if not love.audio or not love.sound then return nil end
+
+    local key = file .. "#dull"
+    if templates[key] == nil then
+        local ok, source = pcall(function()
+            return love.audio.newSource(sounds.make_dull(love.sound.newSoundData(file)), "static")
+        end)
+        templates[key] = ok and source or false
+    end
+
+    return templates[key] or nil
+end
+
 -- Makes the "room" reverb once, if the audio system supports effects. Returns true when it can be used.
 local function is_room_effect_ready()
     if room_effect_ready == nil then
@@ -170,8 +253,9 @@ end
 
 -- Starts a clone of `clip` at `volume` and `pitch` (the clone lets sounds of one clip overlap) and
 -- remembers it as `kind` so that update() can fade it out. options (all optional): muffled = true plays it
--- "through a wall", side = a number (negative = left, positive = right) places it to one side and makes the
--- clip mono. Returns false when the clip is not available.
+-- "through a wall", dull = true plays a copy with the highs taken out (sounds.make_dull), side = a number
+-- (negative = left, positive = right) places it to one side and makes the clip mono. Returns false when the
+-- clip is not available.
 local function play_clip(clip, kind, volume, pitch, options)
     options = options or {}
 
@@ -180,6 +264,8 @@ local function play_clip(clip, kind, volume, pitch, options)
     local template
     if options.side then
         template = get_mono_template(clip.file)
+    elseif options.dull then
+        template = get_dull_template(clip.file)
     else
         template = get_template(clip.file)
     end
@@ -199,7 +285,8 @@ local function play_clip(clip, kind, volume, pitch, options)
 
     table.insert(playing, {source = source, kind = kind, age = 0, length = clip.length, volume = volume})
     sounds.plays[kind] = sounds.plays[kind] + 1
-    sounds.last_play = {file = clip.file, volume = volume, pitch = pitch, muffled = options.muffled, side = options.side}
+    sounds.last_play = {file = clip.file, volume = volume, pitch = pitch, muffled = options.muffled,
+                        side = options.side, dull = options.dull}
 
     -- phantom rustles and the heart are not "something happening" on the table
     if kind == "card" or kind == "failure" or kind == "crack" then
@@ -259,6 +346,11 @@ function sounds.load()
     for _, clip in ipairs(CARD_CLIPS) do
         get_template(clip.file)
     end
+    for _, clip in ipairs(CLICK_CLIPS) do
+        get_template(clip.file)
+    end
+    get_dull_template(HOVER_CLIP.file)
+    get_dull_template(SELECT_CLIP.file)
     get_template(FAILURE_CLIP.file)
     get_template(HEARTBEAT_CLIP.file)
     is_room_effect_ready()
@@ -274,15 +366,20 @@ function sounds.play_crack()
     play_clip(clip, "crack", volume, 1 + (love.math.random() * 2 - 1) * PITCH_VARIATION)
 end
 
--- Returns a random index into CARD_CLIPS that differs from the last one used (when there is a choice).
-local function pick_card_clip_index()
-    if #CARD_CLIPS == 1 then return 1 end
+-- Returns a random index from 1 to `count` that differs from `last_index` (when there is a choice).
+local function pick_other_index(count, last_index)
+    if count == 1 then return 1 end
 
-    local index = love.math.random(#CARD_CLIPS - 1)
-    if last_card_clip_index ~= nil and index >= last_card_clip_index then
+    local index = love.math.random(count - 1)
+    if last_index ~= nil and index >= last_index then
         index = index + 1
     end
     return index
+end
+
+-- Returns a random index into CARD_CLIPS that differs from the last one used (when there is a choice).
+local function pick_card_clip_index()
+    return pick_other_index(#CARD_CLIPS, last_card_clip_index)
 end
 
 -- Plays the sound of a card: dealt or drawn into a hand, or put on the discard pile. A random clip is used
@@ -305,6 +402,69 @@ function sounds.play_card(loudness, behind_wall)
         last_card_time = now
         last_card_clip_index = index
     end
+end
+
+-- Returns the index of a random click recording that can be played and is not the one used last (when there
+-- is a choice), or nil when none can be played (the files are missing).
+local function pick_click_clip_index()
+    local available = {}
+
+    for index, clip in ipairs(CLICK_CLIPS) do
+        if index ~= last_click_clip_index and get_template(clip.file) ~= nil then
+            table.insert(available, index)
+        end
+    end
+
+    if #available > 0 then return available[love.math.random(#available)] end
+
+    local last = CLICK_CLIPS[last_click_clip_index or 0]
+    if last ~= nil and get_template(last.file) ~= nil then return last_click_clip_index end
+
+    return nil
+end
+
+-- Plays the click of a button: a random one of CLICK_CLIPS (not the same twice in a row) at
+-- config.sound_volume with a small random pitch change.
+function sounds.play_click()
+    if config.sound_volume <= 0 then return end
+
+    local index = pick_click_clip_index()
+    if index == nil then return end
+
+    local clip = CLICK_CLIPS[index]
+    local pitch = 1 + (love.math.random() * 2 - 1) * CLICK_PITCH_VARIATION
+
+    if play_clip(clip, "click", clip.volume * config.sound_volume, pitch) then
+        last_click_clip_index = index
+    end
+end
+
+-- Plays the soft sound of the cursor coming onto a card of the hand, at most once per HOVER_MIN_INTERVAL
+-- seconds, at sounds.hover_volume of config.sound_volume with a small random pitch change.
+function sounds.play_card_hover()
+    if config.sound_volume <= 0 or sounds.hover_volume <= 0 then return end
+
+    local now = love.timer.getTime()
+    if now - last_hover_time < HOVER_MIN_INTERVAL then return end
+
+    local pitch = 1 + (love.math.random() * 2 - 1) * HOVER_PITCH_VARIATION
+
+    local volume = sounds.hover_volume * config.sound_volume
+
+    if play_clip(HOVER_CLIP, "card_hover", volume, pitch, {dull = true}) then
+        last_hover_time = now
+    end
+end
+
+-- Plays the sound of a card being picked with a click (`is_picked` true) or put back (a lower pitch), at
+-- sounds.select_volume of config.sound_volume with a small random pitch change.
+function sounds.play_card_select(is_picked)
+    if config.sound_volume <= 0 or sounds.select_volume <= 0 then return end
+
+    local variation = 1 + (love.math.random() * 2 - 1) * SELECT_PITCH_VARIATION
+    local pitch = (is_picked and 1 or UNSELECT_PITCH) * variation
+
+    play_clip(SELECT_CLIP, "card_select", sounds.select_volume * config.sound_volume, pitch, {dull = true})
 end
 
 -- Plays the soft sound of an invalid move (a move out of turn, a card that may not be played, ...). Quiet

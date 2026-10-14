@@ -29,14 +29,16 @@ for slot = 1, 10 do
     SLOT_OF_KEY["kp" .. digit] = slot
 end
 
--- Picks `card`, or puts the pick back when it is the picked card already. The pick is tied to the current
--- revision of the hand (see update_hover).
+-- Picks `card`, or puts the pick back when it is the picked card already (each with its sound). The pick is
+-- tied to the current revision of the hand (see update_hover).
 local function toggle_selection(state, card)
     if state.selected_card == card then
         state.selected_card = nil
+        sounds.play_card_select(false)
     else
         state.selected_card = card
         state.selected_revision = state.player_hand.revision
+        sounds.play_card_select(true)
     end
 end
 
@@ -85,13 +87,16 @@ function input.mousepressed(state, x, y, button)
     -- A KNOCK that is not allowed (not our turn, nothing to throw away, too much deadwood) gets the soft
     -- "no" sound.
     if ui.point_in_rect(x, y, state.layout.knock_button) then
-        if not knock.try_send(state) then
+        if knock.try_send(state) then
+            sounds.play_click()
+        else
             sounds.play_failure()
         end
         return
     end
 
     if ui.point_in_rect(x, y, state.layout.arrange_button) then
+        sounds.play_click()
         hand:increase_index_of_combination()
         return
     end
@@ -220,7 +225,8 @@ function input.keypressed(state, key)
     end
 end
 
--- (mx, my) is the cursor. The card under it is enlarged (hovered_card); a dragged card has no hover. The
+-- (mx, my) is the cursor. The card under it is enlarged (hovered_card) and makes a soft sound when the cursor
+-- comes onto it; a dragged card has no hover. The
 -- pick is forgotten as soon as the hand changed in any way (a card drawn or thrown, the round ended, the
 -- hand was repaired).
 function input.update_hover(state, mx, my)
@@ -235,7 +241,10 @@ function input.update_hover(state, mx, my)
         return
     end
 
+    local before = state.hovered_card
     state.hovered_card = hand:get_card_at(mx, my, state.selected_card)
+
+    if state.hovered_card ~= nil and state.hovered_card ~= before then sounds.play_card_hover() end
 end
 
 return input

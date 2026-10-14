@@ -7,6 +7,7 @@
 
 local love = require "love"
 local ui = require "ui"
+local sounds = require "client/sounds"
 local settings = require "client/settings"
 
 local panel = {}
@@ -143,11 +144,13 @@ function panel.mousepressed(x, y, button)
     clamp_scroll(list, content)
 
     if button == 1 and ui.point_in_rect(x, y, back) then
+        sounds.play_click()
         panel.close()
         return true
     end
 
     if button == 1 and ui.point_in_rect(x, y, reset) then
+        sounds.play_click()
         settings.reset_to_defaults()
         return true
     end
@@ -161,8 +164,11 @@ function panel.mousepressed(x, y, button)
         if not ui.point_in_rect(x, y, rect) or not settings.is_available(row) then return end
 
         if row.kind == "toggle" and button == 1 then
+            sounds.play_click()
             settings.set(row, not row.get())
         elseif row.kind == "choice" then
+            sounds.play_click()
+
             local index = 1
             for i, choice in ipairs(row.choices) do
                 if choice == row.get() then index = i end

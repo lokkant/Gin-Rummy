@@ -33,6 +33,9 @@ local function leave_to_menu()
     hum.stop()
     settings_panel.close()
 
+    -- the wipe takes a while and the scene is still updated meanwhile: no sound may start again
+    if state ~= nil then state.is_leaving = true end
+
     if state ~= nil and state.hosting then
         ai_session.stop()
         server.stop()
@@ -51,6 +54,7 @@ end
 --   is_my_turn                      we may act now (draw, then discard or knock)
 --   is_game_over, game_over_info    the match ended / the game_over message
 --   is_paused                       the pause menu is open (ESC)
+--   is_leaving                      the scene is being left (the wipe is running): no new sounds
 --   round_result                    the round_result message while its banner is shown
 --   my_total_score, opponent_total_score   totals shown by the HUD
 --   rematch_response_sent, opponent_left   state of the rematch question
@@ -150,6 +154,7 @@ function Scene.mousepressed(x, y, button)
 
     if consumed then
         if action then
+            sounds.play_click()
             overlay_actions[action]()
         end
         return
@@ -199,6 +204,14 @@ function Scene.keypressed(key)
     elseif not overlays.covers_table(state) then
         input.keypressed(state, key)
     end
+end
+
+-- Another scene replaces this one (after the wipe): the sounds of the table (the heart, the hum of the lamp,
+-- the faint hum) stop at once, since nothing updates them any more.
+function Scene.leave()
+    ambience.stop_heartbeat()
+    ambience.stop_ambient()
+    hum.stop()
 end
 
 -- The layoff scene is over and this scene is on screen again (see SceneManager.set): the network messages
