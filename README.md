@@ -70,3 +70,11 @@ spectator instead of being turned away (up to `max_spectators` = 8). The choice 
 for everybody, as for the players) or **ALL CARDS** (both hands face up).
 
 ## Game Recordings
+![cards](media/cards.gif)
+
+<video controls src="media/gin_rummy_standart.mp4" title="Standart"></video>
+
+
+<video controls src="media/gin_rummy_unicorn.mp4" title="Unicorn"></video>
+
+<video controls src="media/gin_rummy_horror.mp4" title="Horror"></video>
