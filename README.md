@@ -2,6 +2,10 @@
 
 The gin rummy game implemented using the LÖVE engine.
 
+## AI Assistance
+
+This project was developed with the assistance of AI tools.
+
 ## Build
 
 Use src/build.bat to build the project.
@@ -72,9 +76,14 @@ for everybody, as for the players) or **ALL CARDS** (both hands face up).
 ## Game Recordings
 ![cards](media/cards.gif)
 
-<video controls src="media/gin_rummy_standart.mp4" title="Standart"></video>
+https://github.com/user-attachments/assets/758069fa-3701-4d2f-8f41-f1bfad2ae63b
+
+https://github.com/user-attachments/assets/e15a2400-6e21-4b1a-9a73-f296f221daa9
+
+https://github.com/user-attachments/assets/633100f6-5f12-491e-b57e-a946b1fc1d1f
 
 
-<video controls src="media/gin_rummy_unicorn.mp4" title="Unicorn"></video>
 
-<video controls src="media/gin_rummy_horror.mp4" title="Horror"></video>
+
+
+
